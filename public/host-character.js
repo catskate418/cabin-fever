@@ -3,7 +3,8 @@
  *   Rumpus.host.say('Ann wins the round!')   — speech bubble + voice (if the narrator is on)
  *   Rumpus.host.cheer()                       — jumps for joy on reveals
  *
- * Voices, best first:
+ * Russian rooms use only local server Piper, then a local Russian device voice, then subtitles.
+ * Voices for the other rooms, best first:
  *  1. Kokoro-82M, a small natural-sounding model (Apache-2.0) in a background worker
  *     (public/tts-worker.js), English, 4 voices (US/UK × female/male) — when its files are in tts/;
  *  2. the server's /api/tts (espeak-ng in the container; offline, robotic, also French);
@@ -106,7 +107,15 @@
     } catch (e) { worker = null; engine = 'none'; info.engine = 'none'; }
   }
   // Ask what this server/build has (a missing file would log a 404 on the TV).
-  void fetch(base + 'api/voice').then((r) => r.json()).then((/** @type {{ available?: boolean, server?: boolean, dtype?: string }} */ v) => {
+  void fetch(base + 'api/voice').then((r) => r.json()).then((/** @type {{ available?: boolean, server?: boolean, dtype?: string, ru?: boolean, ruVoices?: string[], ruVoiceLabels?: Record<string, string> }} */ v) => {
+    ruServer = !!(v && v.ru); // false: Russian rooms get this TV's own voice (or subtitles)
+    // (Array.isArray's narrowing is weak under checkJs: copy into a fresh array.)
+    /** @type {string[]} */
+    const list = [];
+    if (v && Array.isArray(v.ruVoices)) for (const id of v.ruVoices) if (typeof id === 'string') list.push(id);
+    ruVoices = list;
+    ruLabels = (v && v.ruVoiceLabels) || {};
+    if (!ruSpeaker || (ruVoices.length && !ruVoices.includes(ruSpeaker))) ruSpeaker = ruVoices[0] || '';
     if (v && v.server) return ready('server');
     if (!v || !v.available || typeof Worker === 'undefined') { engine = 'none'; info.engine = 'none'; return; }
     startWorker(v.dtype || null);
@@ -189,22 +198,26 @@
     voiceOut = lim;
     return lim;
   }
-  /** Gain that brings this part's loudest sample to VOICE_PEAK (never boosts more than ×2). @param {AudioBuffer} buf */
-  function peakGain(buf) {
+  /** Gain for a part: Silero's own level is kept (it is normalised already, and lifting a quiet
+   * syllable to a fixed peak made Russian speech sound flat and thin); only a part that would clip
+   * is turned down. Kokoro parts still get the old lift. @param {AudioBuffer} buf @param {boolean} [native] */
+  function peakGain(buf, native = false) {
     let peak = 0;
     for (let c = 0; c < buf.numberOfChannels; c++) {
       const d = buf.getChannelData(c);
       for (let i = 0; i < d.length; i++) { const v = d[i] < 0 ? -d[i] : d[i]; if (v > peak) peak = v; }
     }
-    return peak > 0 ? Math.min(2, VOICE_PEAK / peak) : 1;
+    if (peak <= 0) return 1;
+    if (native) return peak > 0.98 ? 0.98 / peak : 1;
+    return Math.min(2, VOICE_PEAK / peak);
   }
-  /** @param {AudioBuffer} buf */
-  function schedule(buf) {
+  /** @param {AudioBuffer} buf @param {boolean} [native] the part is already at a good level (Silero) */
+  function schedule(buf, native = false) {
     const ctx = /** @type {AudioContext} */ (actx);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const level = ctx.createGain();
-    level.gain.value = peakGain(buf);
+    level.gain.value = peakGain(buf, native);
     src.connect(level);
     level.connect(voiceBus(ctx));
     const at = Math.max(ctx.currentTime + 0.03, nextAt);
@@ -218,6 +231,12 @@
 
   /** One line for the lobby: what the 🎙 picker will actually sound like right now. */
   function status() {
+    if (R.i18n && R.i18n.lang && R.i18n.lang() === 'ru') {
+      // Russian is made by the server (local Piper) or by this TV's own Russian voice; no English voice.
+      if (ruServer === null) return 'Проверяем русский голос…';
+      if (ruServer) return 'Русский голос готов';
+      return ruVoice() ? 'Русский голос этого телевизора' : 'Русского голоса нет — читайте субтитры';
+    }
     if (voiceId === 'classic' || voiceId.startsWith('sys:')) return '';
     if (engine === 'loading') return 'natural voice loading…';
     if (engine === 'none') return 'no natural voice here — using the robot voice';
@@ -307,6 +326,120 @@
     }
   }
 
+  // ---- Russian narrator ----------------------------------------------------------------
+  // The server makes Russian speech with a local Piper voice (core/piper-ru.js, offline after the
+  // image is built). If the server has no Russian voice, this TV's own ru-RU voice speaks; if it has
+  // none either, the subtitles stay and one Russian note says why. An English voice never reads
+  // Russian text.
+  /** Does the server have the Russian voice? null until /api/voice answers. @type {boolean | null} */
+  let ruServer = null;
+  /** The Russian voices this server offers (Silero speakers), and the one picked for this TV. */
+  /** @type {string[]} */
+  let ruVoices = [];
+  /** @type {Record<string, string>} */
+  let ruLabels = {};
+  let ruSpeaker = R.store('rumpus.ruVoice') || '';
+  /** The Russian line being made/played (a new line, a language change or Stop cancels it). */
+  let ruSeq = 0;
+  /** @type {AbortController | null} */
+  let ruCtrl = null;
+  let ruNoticeShown = false;
+
+  /** This TV's own Russian voice (phones/TVs with a Russian system voice). @returns {SpeechSynthesisVoice | null} */
+  function ruVoice() {
+    if (!hasSpeech) return null;
+    const all = speechSynthesis.getVoices().filter((v) => /^ru([-_]|$)/i.test(v.lang));
+    return all.find((v) => v.localService) || all[0] || null;
+  }
+
+  /** Stop the Russian line (the audio nodes are the shared `playing` list, cleared here too). */
+  function stopRu() {
+    ruSeq++;
+    if (ruCtrl) { ruCtrl.abort(); ruCtrl = null; }
+    for (const n of playing) { try { n.stop(); } catch (e) { /* not started */ } }
+    playing = [];
+    if (hasSpeech && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+  }
+
+  /** The whole line in this TV's own Russian voice; without one, subtitles only (said once). */
+  /** @param {string} t */
+  function speakRuDevice(t) {
+    const v = ruVoice();
+    if (!v) {
+      if (!ruNoticeShown) {
+        ruNoticeShown = true;
+        document.dispatchEvent(new CustomEvent('cf:voice', { detail: 'Русского голоса нет — читайте субтитры' }));
+      }
+      return;
+    }
+    hush();
+    const u = new SpeechSynthesisUtterance(t);
+    u.voice = v; u.lang = v.lang || 'ru-RU'; u.rate = 1.0;
+    speechSynthesis.speak(u);
+  }
+
+  /** Speak Russian: the server's voice part by part, else this TV's own. @param {string} t */
+  function speakRu(t) {
+    stopRu();
+    const id = ruSeq;
+    const ctx = audio();
+    if (!ctx) { speakRuDevice(t); return; }
+    if (ruServer === null) {
+      // /api/voice has not answered yet: ask once more, then speak (a moment's wait, not a fallback).
+      void fetch(base + 'api/voice').then((r) => r.json()).then((/** @type {any} */ v) => {
+        ruServer = !!(v && v.ru);
+        /** @type {string[]} */
+        const again = [];
+        if (v && Array.isArray(v.ruVoices)) for (const id of v.ruVoices) if (typeof id === 'string') again.push(id);
+        ruVoices = again;
+        ruLabels = (v && v.ruVoiceLabels) || {};
+        if (!ruSpeaker || (ruVoices.length && !ruVoices.includes(ruSpeaker))) ruSpeaker = ruVoices[0] || '';
+        if (id === ruSeq) speakRu(t);
+      }).catch(() => { ruServer = false; speakRuDevice(t); });
+      return;
+    }
+    if (ruServer === false) { speakRuDevice(t); return; }
+    const list = parts(t);
+    nextAt = 0;
+    const ctrl = new AbortController();
+    ruCtrl = ctrl;
+    /** Parts made but not yet in order. @type {Map<number, AudioBuffer>} */
+    const early = new Map();
+    let next = 0;
+    /** @param {number} k @param {AudioBuffer} buf */
+    const play = (k, buf) => {
+      early.set(k, buf);
+      while (early.has(next)) {
+        const b = /** @type {AudioBuffer} */ (early.get(next));
+        early.delete(next);
+        if (id !== ruSeq) return;
+        schedule(b, true); // Silero's own level
+        next++;
+      }
+    };
+    for (let k = 0; k < list.length; k++) {
+      const part = k;
+      // The text goes in the body, not the URL: player names and prompts never land in a log.
+      void fetch(base + 'api/voice/ru', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: list[part], speaker: ruSpeaker }),
+        signal: ctrl.signal,
+      }).then((r) => {
+        if (!r.ok) throw new Error('ru voice ' + r.status);
+        ruServer = true;
+        return r.arrayBuffer();
+      }).then((ab) => ctx.decodeAudioData(ab))
+        .then((buf) => { if (id === ruSeq) play(part, buf); })
+        .catch((e) => {
+          if (ctrl.signal.aborted || id !== ruSeq) return;
+          // No Russian voice on this server: the TV's own, once for the whole line.
+          ruServer = false;
+          if (part === 0) speakRuDevice(t);
+        });
+    }
+  }
+
   /** The browser's own voice closest to the chosen narrator (accent, then female/male by name —
    * browsers don't say which is which). Only used when the natural voice can't run. @param {boolean} fr */
   function browserVoice(fr) {
@@ -368,11 +501,43 @@
     if (!offClock) offClock = R.clock.add(tick);
   }
 
-  /** Spoken version of on-screen text: blanks read as "blank". @param {string} text */
-  const speakable = (text) => text.replace(/_{2,}/g, ' blank ').replace(/\s+/g, ' ').trim().slice(0, 240);
+  /** Spoken version of on-screen text: blanks read as "blank" ("пропуск" in Russian). @param {string} text */
+  const speakable = (text) => text
+    .replace(/_{2,}/g, (R.i18n && R.i18n.lang() === 'ru') ? ' пропуск ' : ' blank ')
+    .replace(/\s+/g, ' ').trim().slice(0, 240);
 
-  /** @param {string} text */
-  function say(text) {
+  /** The phase/language a line belongs to (host.js sets it on every state update): a delayed line
+   * from an old screen is dropped instead of talking over the new one. */
+  let context = 0;
+  /** The screen the narrator is on now (language + phase/game/round…). */
+  let contextKey = '';
+  /** A new screen (or language) cuts the old line at once and gives out a fresh token; the same
+   * screen keeps its token, so a line queued for it still plays.
+   * @param {string} lang @param {string} key @returns {number} a token for say() */
+  function setContext(lang, key) {
+    const k = `${lang || 'en'}|${key || ''}`;
+    if (k !== contextKey) { contextKey = k; stop(); }
+    return context;
+  }
+  /** A new phase or language: cut the voice at once (the old queue must not finish over the new screen). */
+  function stop() {
+    context++;
+    if (voice) { voice.pause(); voice = null; }
+    stopNatural();
+    stopRu();
+    waiting = null;
+  }
+
+  /** @param {string} text @param {number} [token] from setContext(): the line is dropped if the screen moved on */
+  function say(text, token) {
+    if (token != null && token !== context) return;
+    // A Russian room never hears an English line: translate it through the dictionary, and if that
+    // leaves no Russian (an untranslated fragment), show the subtitle and stay silent instead of
+    // feeding English letters to a Russian voice.
+    if (R.i18n && R.i18n.lang && R.i18n.lang() === 'ru') {
+      const ru = R.i18n.tr(text);
+      if (ru) text = ru;
+    }
     const t = speakable(text);
     if (!t) return;
     bubble.textContent = t;
@@ -385,9 +550,19 @@
     if (voice) { voice.pause(); voice = null; }
     hush();
     stopNatural();
+    stopRu();
     waiting = null;
-    const fr = !!(R.i18n && R.i18n.lang() === 'fr');
+    const lang = R.i18n && R.i18n.lang ? R.i18n.lang() : 'en';
+    const fr = lang === 'fr';
     if (R.music && R.music.duck) R.music.duck(Math.min(8000, 800 + t.length * 70), 0.45);
+    // Russian text is never read by an English voice: the server's Russian voice, this TV's own
+    // Russian voice, or subtitles only (the bubble is already up). Text with no Cyrillic left is a
+    // line we could not translate: the subtitle stays, and nothing is spoken rather than garbled.
+    if (lang === 'ru') {
+      if (!/[\u0400-\u04FF]/.test(t)) return;
+      speakRu(t);
+      return;
+    }
     // Kokoro speaks English only; French rooms, the "Classic robot" choice and TVs without the
     // model (or too slow for it) use the classic voice.
     if (!fr && voiceId.startsWith('sys:') && speakSystem(t)) return;
@@ -398,7 +573,7 @@
   function cheer() { cheerUntil = Date.now() + 1500; wake(); }
 
   R.host = {
-    say, cheer,
+    say, cheer, stop, setContext,
     isEnabled: () => enabled,
     /** @param {boolean} on */
     setEnabled(on) { enabled = on; R.store('rumpus.narrator', on); if (!on) { if (voice) voice.pause(); stopNatural(); waiting = null; } },
@@ -409,6 +584,11 @@
     voice: () => voiceId,
     /** @param {string} id */
     setVoice(id) { voiceId = id; lateLines = 0; R.store('rumpus.voice', id); },
+    /** The Russian voices this TV can use right now: the server's (Silero speakers) or this TV's own. */
+    ruVoiceList: () => (ruServer ? ruVoices.map((/** @type {string} */ id) => [id, (ruLabels && ruLabels[id]) || id]) : []),
+    ruVoice: () => ruSpeaker,
+    /** @param {string} id */
+    setRuVoice(id) { ruSpeaker = id; R.store('rumpus.ruVoice', id); },
     /** True once the natural voice is loaded (tests / the debug panel). */
     natural: () => engine === 'server' || engine === 'worker',
     /** Speak with the natural voice only; resolves whether it worked (tests). */

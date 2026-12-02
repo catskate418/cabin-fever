@@ -88,6 +88,13 @@ class BaseGame {
     return m ? String(m.id) : '';
   }
 
+  /** The room's language ('en' | 'fr' | 'ru'): every content draw passes it on, so a Russian room
+   * gets Russian cards and never a silent English one. */
+  lang() {
+    const l = this.settings && this.settings.lang;
+    return l === 'fr' || l === 'ru' ? l : 'en';
+  }
+
   /** The answer-timer speed for this game: its own choice, else the room's (1 for real-time games). */
   timerScale() {
     return timerScaleFor(this.gameId(), this.settings);

@@ -11,10 +11,17 @@
 (function () {
   const { esc, register, scoredList, av, signed } = window.Rumpus;
   const T = '<span class="timer"></span>';
+  /** A UI string in the room's language (the dictionary holds the English text as its key). */
+  const L = (/** @type {string} */ t) => (window.Rumpus.i18n.tr(t) || t);
+  const i18n = window.Rumpus.i18n;
+  /** A game's display name in the room's language (the lineup's next game, a title card). */
+  const G = (/** @type {string} */ id, /** @type {string} */ en) => i18n.game(id, en);
+  /** A number as the room's language writes it (ru-RU groups thousands with a space). @param {number} n */
+  const num = (n) => n.toLocaleString(i18n.lang() === 'ru' ? 'ru-RU' : i18n.lang() === 'fr' ? 'fr-FR' : 'en');
 
   /** @param {{ round?: number, totalRounds?: number }} g @param {string} [label] */
-  const roundTag = (g, label = 'Round') =>
-    g.round ? `<p class="round-tag">${label} ${g.round} of ${g.totalRounds}</p>` : '';
+  const roundTag = (g, label = L('Round')) =>
+    g.round ? `<p class="round-tag">${i18n.t(`${label} ${g.round} of ${g.totalRounds}`, `${label} ${g.round} из ${g.totalRounds}`)}</p>` : '';
   /** @param {string} title @param {string} [sub] */
   const waiting = (title, sub = 'Waiting for the other players…') => `<h1>${title} ✓</h1><p>${sub}</p>`;
   /** A button that sends `payload` when tapped (wired by play.js). @param {Record<string, unknown>} payload @param {string} label @param {string} [cls] */
@@ -27,7 +34,7 @@
       <button type="submit">${button}</button>
     </form>`;
   /** @param {number} a @param {number} b @param {string} what */
-  const count = (a, b, what) => `<p class="count">${a} / ${b} ${what}</p>`;
+  const count = (a, b, what) => `<p class="count">${a} / ${b} ${L(what)}</p>`;
   /** TV row naming who everyone is waiting on. @param {string[] | undefined} names @param {string} verb */
   const waitingRow = (names, verb) => (names && names.length
     ? `<p class="waiting-on">Still ${verb}: ${names.map((n) => `<span>${av(n)} ${esc(n)}</span>`).join('')}</p>` : '');
@@ -38,11 +45,11 @@
     host(s) {
       const g = s.gameState;
       if (s.phase === 'answering') {
-        return `${roundTag(g)}<h1>Check your phones!</h1>
-          <p class="big-sub">You each have <b>2 prompts</b>. Someone else got the same prompt — be funnier than them. ${T}</p>
-          ${count(g.submittedCount, g.totalAnswers, 'answers in')}`;
+        return `${roundTag(g)}<h1>${L('Check your phones!')}</h1>
+          <p class="big-sub">${i18n.t('You each have <b>2 prompts</b>. Someone else got the same prompt — be funnier than them.', 'У каждого по <b>2 задания</b>. Кто-то получил то же — будь смешнее.')} ${T}</p>
+          ${count(g.submittedCount, g.totalAnswers, L('answers in'))}`;
       }
-      const tag = `<p class="round-tag">Round ${g.round} · Matchup ${g.matchIndex + 1} of ${g.matchCount}${g.multiplier > 1 ? `<span class="double-badge">${g.multiplier}× POINTS</span>` : ''}</p>`;
+      const tag = `<p class="round-tag">${i18n.t(`Round ${g.round} · Matchup ${g.matchIndex + 1} of ${g.matchCount}`, `Раунд ${g.round} · Дуэль ${g.matchIndex + 1} из ${g.matchCount}`)}${g.multiplier > 1 ? `<span class="double-badge">${i18n.t(`${g.multiplier}× POINTS`, `ОЧКИ ×${g.multiplier}`)}</span>` : ''}</p>`;
       if (s.phase === 'voting') {
         return `${tag}<h1 class="prompt">${esc(g.prompt)}</h1>
           <div class="versus">
@@ -50,7 +57,7 @@
             <div class="vs-badge">VS</div>
             <div class="vs-card b">${esc(g.answers[1].text)}</div>
           </div>
-          <p class="big-sub">Vote on your phones! ${T}</p>${count(g.votedCount, g.voterCount, 'votes in')}`;
+          <p class="big-sub">${L('Vote on your phones!')} ${T}</p>${count(g.votedCount, g.voterCount, 'votes in')}`;
       }
       const r = g.result;
       return `${tag}<h1 class="prompt">${esc(r.prompt)}</h1>
@@ -60,10 +67,10 @@
             ${esc(sd.text)}
             <div class="vs-meta">${av(sd.nickname, 'avatar')} ${esc(sd.nickname)}</div>
             <div class="vs-bar"><i style="width:${sd.pct}%"></i></div>
-            <div class="vs-meta"><b>${sd.pct}%</b> · ${sd.votes} vote${sd.votes === 1 ? '' : 's'} · ${signed(sd.gained)}
+            <div class="vs-meta"><b>${sd.pct}%</b> · ${i18n.count(sd.votes, { one: `${sd.votes} голос`, few: `${sd.votes} голоса`, many: `${sd.votes} голосов`, other: `${sd.votes} vote${sd.votes === 1 ? '' : 's'}` })} · ${signed(sd.gained)}
               <span class="voters">${sd.voters.map((/** @type {any} */ n) => av(n)).join('')}</span></div>
             ${sd.shutout ? `<span class="sweep">SHUTOUT! +${sd.shutoutPts || 250}</span>` : ''}
-            ${sd.bet ? `<div class="vs-meta">🎲 ${esc(sd.bet.label)}: ${sd.bet.won ? `won +${Math.abs(sd.bet.pts)}` : `lost ${Math.abs(sd.bet.pts)}`}</div>` : ''}
+            ${sd.bet ? `<div class="vs-meta">🎲 ${esc(L(sd.bet.label))}: ${sd.bet.won ? i18n.t(`won +${Math.abs(sd.bet.pts)}`, `выиграл +${Math.abs(sd.bet.pts)}`) : i18n.t(`lost ${Math.abs(sd.bet.pts)}`, `проиграл ${Math.abs(sd.bet.pts)}`)}</div>` : ''}
           </div>`).join('')}
         </div>`;
     },
@@ -580,9 +587,10 @@
     /** @param {any} s */
     narrate(s) {
       const g = s.gameState;
-      if (s.phase === 'dd-answer') return `${g.prompt}. Skip the obvious: the rarer it is, the deeper you dive.`;
-      if (s.phase === 'dd-judge') return 'Some of you went off the chart. Does it count?';
-      if (s.phase === 'dd-reveal') return 'Everybody off the dock. Let’s see who hit the bottom.';
+      // Whole lines per language: the prompt is Russian, the sentence around it must be too.
+      if (s.phase === 'dd-answer') return i18n.t(`${g.prompt}. Skip the obvious: the rarer it is, the deeper you dive.`, `${g.prompt}. Не бери очевидное: чем реже ответ, тем глубже нырок.`);
+      if (s.phase === 'dd-judge') return L('Some of you went off the chart. Does it count?');
+      if (s.phase === 'dd-reveal') return L('Everybody off the dock. Let’s see who hit the bottom.');
       return null;
     },
     host(s) {
@@ -626,7 +634,7 @@
       }
       const row = you.row;
       const head = !row || row.tier === null ? `<h1>${row && row.text ? 'Belly flop! 💦' : 'You stayed on the dock'}</h1><p>${row && row.note ? esc(row.note) : 'Dive in next time!'}</p>`
-        : `<h1>${esc(row.tierName)}! ${row.m} m 🤿</h1><p class="prompt">“${esc(row.text)}” · +${row.gained}</p>${row.note ? `<p>${esc(row.note)}</p>` : ''}`;
+        : `<h1>${esc(L(row.tierName))}! ${num(row.m)} ${L('m')} 🤿</h1><p class="prompt">“${esc(row.text)}” · +${num(row.gained)}</p>${row.note ? `<p>${esc(L(row.note))}</p>` : ''}`;
       // 🤯 on the others' answers while the dives play (+25 each to them).
       const others = ((g.result || {}).rows || []).filter((/** @type {any} */ r) => r.text && r.id !== you.playerId);
       const wowed = new Set(you.wowed || []);
@@ -777,9 +785,13 @@
     /** @param {any} s */
     narrate(s) {
       const g = s.gameState;
-      if (s.phase === 'tt-write') return `Confess: ${g.prompt}. Some of you are telling the truth. Some of you… are not.`;
-      if (s.phase === 'tt-judge') return 'Real, or made up? Call it.';
-      if (s.phase === 'tt-reveal' && g.current) return g.current.lie ? `${g.current.author} made that up!` : `That really happened to ${g.current.author}!`;
+      if (s.phase === 'tt-write') return i18n.t(`Confess: ${g.prompt}. Some of you are telling the truth. Some of you… are not.`, `Признайся: ${g.prompt}. Кто-то говорит правду. А кто-то… нет.`);
+      if (s.phase === 'tt-judge') return L('Real, or made up? Call it.');
+      if (s.phase === 'tt-reveal' && g.current) {
+        return g.current.lie
+          ? i18n.t(`${g.current.author} made that up!`, `${g.current.author} это выдумал!`)
+          : i18n.t(`That really happened to ${g.current.author}!`, `Это правда случилось с ${g.current.author}!`);
+      }
       return null;
     },
     host(s) {
@@ -926,10 +938,17 @@
     /** @param {any} s */
     narrate(s) {
       const g = s.gameState;
-      if (s.phase === 'cr-mingle') return g.evening === 1 ? 'Welcome to the singles weekend. Slip a note to someone special.' : `Evening ${g.evening}. The dock lights are on.`;
-      if (s.phase === 'cr-reply') return 'Time to answer your admirers.';
-      if (s.phase === 'cr-pick') return 'Who will you ask out tonight?';
-      if (s.phase === 'cr-reveal') { const p = (g.pairs || []).find((/** @type {{ mutual: boolean }} */ x) => x.mutual); return p ? `It's a date: ${p.a} and ${p.b}!` : 'Nobody matched tonight. Ouch.'; }
+      if (s.phase === 'cr-mingle') {
+        return g.evening === 1
+          ? L('Welcome to the singles weekend. Slip a note to someone special.')
+          : i18n.t(`Evening ${g.evening}. The dock lights are on.`, `Вечер ${g.evening}. Огни на причале горят.`);
+      }
+      if (s.phase === 'cr-reply') return L('Time to answer your admirers.');
+      if (s.phase === 'cr-pick') return L('Who will you ask out tonight?');
+      if (s.phase === 'cr-reveal') {
+        const p = (g.pairs || []).find((/** @type {{ mutual: boolean }} */ x) => x.mutual);
+        return p ? i18n.t(`It's a date: ${p.a} and ${p.b}!`, `Свидание: ${p.a} и ${p.b}!`) : L('Nobody matched tonight. Ouch.');
+      }
       return null;
     },
     host(s) {
@@ -1256,7 +1275,9 @@
       const r = s.gameState.result;
       if (s.phase !== 'lc-result' || !r) return null;
       const top = r.rows.find((/** @type {{ grade: string | null }} */ x) => x.grade === 'Nailed it!');
-      return r.sync ? `In sync ${r.sync} times! Beautiful choir.` : top ? `${top.nickname} nailed it!` : 'The loons are… still learning.';
+      return r.sync
+        ? i18n.t(`In sync ${r.sync} times! Beautiful choir.`, `В такт ${r.sync} раз! Красивый хор.`)
+        : top ? i18n.t(`${top.nickname} nailed it!`, `${top.nickname} — в точку!`) : L('The loons are… still learning.');
     },
     host(s) {
       const g = s.gameState;
@@ -1488,10 +1509,11 @@
     /** @param {any} s */
     narrate(s) {
       const g = s.gameState;
-      if (s.phase === 'll-intro') return `${g.sceneName}! ${g.rule}`;
+      if (s.phase === 'll-intro') return i18n.t(`${g.sceneName}! ${g.rule}`, `${L(g.sceneName)}! ${L(g.rule)}`);
       if (s.phase === 'll-result' && g.result && g.result.rows[0]) {
         const top = g.result.top || [g.result.rows[0].nickname];
-        return g.result.haul !== null ? `The raft caught ${g.result.haul} lanterns!` : top.length ? `${top.join(' and ')} ${top.length > 1 ? 'glide' : 'glides'} to the top!` : null;
+        if (g.result.haul !== null) return i18n.t(`The raft caught ${g.result.haul} lanterns!`, `Плот поймал фонариков: ${num(g.result.haul)}!`);
+        return top.length ? i18n.t(`${top.join(' and ')} ${top.length > 1 ? 'glide' : 'glides'} to the top!`, `${top.join(' и ')} — ${top.length > 1 ? 'впереди' : 'впереди'}!`) : null;
       }
       return null;
     },
@@ -1744,13 +1766,17 @@
     /** The narrator tells the story of the storm. @param {any} s */
     narrate(s) {
       const g = s.gameState;
-      if (s.phase === 'st-roles') return 'A storm is rolling in over the lake. Check your secret role — and trust no one.';
-      if (s.phase === 'st-talk') return `${g.choreNames[g.choreIndex]}. ${g.event.name}: ${g.event.desc} ${g.leader}, choose ${g.crewSize} for your crew.`;
-      if (s.phase === 'st-votes') return g.votes && g.votes.approved ? 'The crew heads out into the wind.' : g.storm >= 3 ? 'Too much arguing. The storm is here.' : 'Voted down! The storm creeps closer.';
+      if (s.phase === 'st-roles') return L('A storm is rolling in over the lake. Check your secret role — and trust no one.');
+      if (s.phase === 'st-talk') {
+        return i18n.t(
+          `${g.choreNames[g.choreIndex]}. ${g.event.name}: ${g.event.desc} ${g.leader}, choose ${g.crewSize} for your crew.`,
+          `${L(g.choreNames[g.choreIndex])}. ${L(g.event.name)}: ${L(g.event.desc)} ${g.leader}, выбери ${g.crewSize} в бригаду.`);
+      }
+      if (s.phase === 'st-votes') return g.votes && g.votes.approved ? L('The crew heads out into the wind.') : g.storm >= 3 ? L('Too much arguing. The storm is here.') : L('Voted down! The storm creeps closer.');
       // Said as the cards start to flip, so it mustn't give the result away (the TV shows it at the end).
-      if (s.phase === 'st-reveal') return g.reveal ? 'The crew is back. Let\'s see the cards…' : null;
-      if (s.phase === 'st-accuse') return g.winner === 'cottage' ? 'The cottage is ready. But the raccoons are hunting for the Lookout…' : 'The raccoons win! Now — who were they?';
-      if (s.phase === 'st-final') return 'The masks come off.';
+      if (s.phase === 'st-reveal') return g.reveal ? L("The crew is back. Let's see the cards…") : null;
+      if (s.phase === 'st-accuse') return g.winner === 'cottage' ? L('The cottage is ready. But the raccoons are hunting for the Lookout…') : L('The raccoons win! Now — who were they?');
+      if (s.phase === 'st-final') return L('The masks come off.');
       return null;
     },
   });
@@ -1776,19 +1802,19 @@
         // Tied at the top: they are all champions (place 1), not just whoever sorted first.
         const champs = night.standings.filter((/** @type {{ points: number, place?: number }} */ x, /** @type {number} */ i) => (x.place || i + 1) === 1);
         // Nobody scored: no champions (everyone on 0 used to be crowned).
-        if (!champs.length || !champs[0].points) return `<h1>🏆 The lineup is over</h1><p class="big-sub">Nobody scored — no champion tonight.</p>${nightTable(night)}<p class="big-sub">Press End to go back to the menu.</p>`;
-        return `<h1>🏆 Champion${champs.length > 1 ? 's' : ''} of the lineup</h1>
-          ${champs.map((/** @type {{ nickname: string, points: number }} */ top) => `<p class="big-answer">${av(top.nickname, 'avatar big bob')} ${esc(top.nickname)} — ${top.points} pts</p>`).join('')}
-          ${nightTable(night)}<p class="big-sub">Press End to go back to the menu.</p>`;
+        if (!champs.length || !champs[0].points) return `<h1>${L('🏆 The lineup is over')}</h1><p class="big-sub">${L('Nobody scored — no champion tonight.')}</p>${nightTable(night)}<p class="big-sub">${L('Press End to go back to the menu.')}</p>`;
+        return `<h1>${i18n.t(`🏆 Champion${champs.length > 1 ? 's' : ''} of the lineup`, `🏆 ${i18n.count(champs.length, { one: 'Чемпион', few: 'Чемпионы', many: 'Чемпионы', other: 'Чемпионы' })} списка игр`)}</h1>
+          ${champs.map((/** @type {{ nickname: string, points: number }} */ top) => `<p class="big-answer">${av(top.nickname, 'avatar big bob')} ${esc(top.nickname)} — ${num(top.points)} ${L('pts')}</p>`).join('')}
+          ${nightTable(night)}<p class="big-sub">${L('Press End to go back to the menu.')}</p>`;
       }
       // Between games: the next cartridge comes to the middle of the screen.
       const top3 = night.standings.slice(0, 3).filter((/** @type {{ points: number }} */ x) => x.points > 0);
       return `<div class="next-screen">
-        <p class="round-tag lineup-tag">🎞 Lineup · game ${night.played + 1} of ${night.total}</p>
-        <div class="next-up"><p class="next-label">▶ NEXT GAME</p>${g.next ? window.Rumpus.cartHtml(g.next.id, g.next.name, 'big') : ''}
-          <p class="next-name">${esc(g.next ? g.next.name : '')}</p></div>
+        <p class="round-tag lineup-tag">${i18n.t(`🎞 Lineup · game ${night.played + 1} of ${night.total}`, `🎞 Список игр · игра ${night.played + 1} из ${night.total}`)}</p>
+        <div class="next-up"><p class="next-label">${L('▶ NEXT GAME')}</p>${g.next ? window.Rumpus.cartHtml(g.next.id, g.next.name, 'big') : ''}
+          <p class="next-name">${esc(g.next ? G(g.next.id, g.next.name) : '')}</p></div>
         ${lineupRow(night)}
-        ${top3.length ? `<p class="big-sub lineup-leaders">🏆 ${top3.map((/** @type {{ nickname: string, points: number }} */ x) => `${esc(x.nickname)} ${x.points}`).join(' · ')}</p>` : ''}
+        ${top3.length ? `<p class="big-sub lineup-leaders">🏆 ${top3.map((/** @type {{ nickname: string, points: number }} */ x) => `${esc(x.nickname)} ${num(x.points)}`).join(' · ')}</p>` : ''}
       </div>`;
     },
     player(s) {

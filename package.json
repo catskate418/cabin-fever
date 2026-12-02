@@ -14,7 +14,8 @@
     "lint": "eslint --max-warnings=0 .",
     "coverage": "c8 node --test --test-concurrency=4 test/unit/",
     "build:pages": "node tools/build-pages.js",
-    "fetch:voice": "node tools/fetch-kokoro.js"
+    "fetch:voice": "node tools/fetch-kokoro.js",
+    "check:ru": "python3 tools/build-ru-content.py --check && node tools/ru-coverage.js"
   },
   "dependencies": {
     "express": "^4.19.2",

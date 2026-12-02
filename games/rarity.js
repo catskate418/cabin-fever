@@ -27,10 +27,15 @@ function load() {
 }
 
 /** The words of an answer, looked up as the list stores them (lower case, no accents, letters only).
+ * The word-frequency list is English: a Russian answer has no words on it, and scoring it as "rare"
+ * by that list would be a guess. Callers check `isEnglish` first.
  * @param {string} text */
 function wordsOf(text) {
-  return String(text).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1);
+  return String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1);
 }
+
+/** Does this answer have any English words to look up? @param {string} text */
+function isEnglish(text) { return wordsOf(text).length > 0; }
 
 /** Zipf value of an answer (higher = more common), or null when it has no words. @param {string} text */
 function zipf(text) {
@@ -46,6 +51,8 @@ function zipf(text) {
 
 /** How deep an accepted off-chart answer dives: 2 (Weed Bed) for everyday words, 3 (Drop-off) for
  * known ones, 4 (Lake Bottom) for rare ones. (On the charts, tier medians run Zipf 3.8 → 1.8.)
+ * An answer with no English words (a Russian answer, a name) has no rarity to look up: it dives at
+ * the middle (3), which is what the game did before this list existed.
  * @param {string} text */
 function offChartTier(text) {
   const z = zipf(text);
@@ -53,4 +60,4 @@ function offChartTier(text) {
   return z >= 4 ? 2 : z >= 3 ? 3 : 4;
 }
 
-module.exports = { zipf, offChartTier, wordsOf };
+module.exports = { zipf, offChartTier, wordsOf, isEnglish };

@@ -3,9 +3,12 @@
  * wins), falling back to the cached copy if the Wi-Fi blips. Live data
  * (socket.io, /api) is never cached. AGPLv3 — see LICENSE. */
 'use strict';
-const CACHE = 'homejack-v1';
+// Bumped when the shell's files change: a phone that kept the old cache must pick up the new code
+// (the Russian UI and fonts ship in these files).
+const CACHE = 'homejack-v2';
 const SHELL = ['/play', '/style.css', '/common.js', '/clock.js', '/debug.js', '/sprites.js', '/avatar-maker.js',
-  '/bg.js', '/draw.js', '/games.js', '/play.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+  '/bg.js', '/draw.js', '/games.js', '/play.js', '/manifest.webmanifest', '/icons/icon-192.png',
+  '/fonts/PressStart2P-Regular.ttf', '/fonts/VT323-Regular.ttf', '/fonts/CabinPixel-Regular.ttf'];
 
 self.addEventListener('install', (/** @type {any} */ e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));

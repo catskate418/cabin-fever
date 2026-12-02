@@ -12,6 +12,11 @@ const stats = require('./stats');
 const library = require('./library');
 const { BaseGame, cleanText } = require('./base');
 
+const RU_PROMPTS = [
+  'Худшее, что можно сказать на первом свидании', 'Настоящая причина вымирания динозавров',
+  'Отклонённый вкус спортивного напитка', 'Худшее возможное название круизного лайнера',
+  'То, чего нельзя говорить парикмахеру', 'Ужасный слоган для похоронного бюро',
+];
 const PROMPTS = [
   'The worst thing to say on a first date', 'The real reason the dinosaurs went extinct',
   'A rejected flavour of sports drink', 'The worst possible name for a cruise ship',
@@ -85,7 +90,7 @@ class QuiplashGame extends BaseGame {
     const drawn = library.draw('punchline', n, { spicy: this.spicy(), lang: this.room.settings.lang });
     // Prompt k is answered by players k and k+1 (mod n): everyone gets 2 prompts.
     this.matchups = ids.map((id, k) => ({
-      prompt: (drawn[k] && drawn[k].text) || PROMPTS[(this.round * n + k) % PROMPTS.length],
+      prompt: (drawn[k] && drawn[k].text) || (this.lang() === 'ru' ? RU_PROMPTS : PROMPTS)[(this.round * n + k) % (this.lang() === 'ru' ? RU_PROMPTS : PROMPTS).length],
       authors: [ids[k], ids[(k + 1) % n]],
       answers: /** @type {(string | null)[]} */ ([null, null]),
     }));

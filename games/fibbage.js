@@ -96,7 +96,7 @@ class FibbageGame extends BaseGame {
       return;
     }
     this.round += 1;
-    const q = library.drawOne('fibbage', { spicy: this.spicy() }) || QUESTIONS[this.round % QUESTIONS.length];
+    const q = library.drawOne('fibbage', { spicy: this.spicy(), lang: this.lang() }) || QUESTIONS[this.round % QUESTIONS.length];
     this.prompt = q.q || '';
     this.poolName = 'fibbage';
     this.item = /** @type {PoolItem} */ (/** @type {unknown} */ (q));

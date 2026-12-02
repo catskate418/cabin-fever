@@ -104,13 +104,17 @@ async function main() {
   const keep = hasVoice ? FILE_FOR[require('../core/voice').dtypeOf(voice)] : '';
   if (hasVoice) fs.cpSync(voice, path.join(OUT, 'tts'), { recursive: true, filter: (src) => !src.endsWith('.onnx') || path.basename(src) === keep || src.includes(`${path.sep}judge${path.sep}`) });
   else console.warn('narrator voice not fetched (node tools/fetch-kokoro.js): the browser voice will be used');
-  write(path.join(OUT, 'api', 'voice'), JSON.stringify({ available: hasVoice, server: false, dtype: hasVoice ? require('../core/voice').dtypeOf(voice) : null }));
+  // ru: false — the browser build has no server-side Russian voice; the TV uses its own or subtitles.
+  write(path.join(OUT, 'api', 'voice'), JSON.stringify({ available: hasVoice, server: false, dtype: hasVoice ? require('../core/voice').dtypeOf(voice) : null, ru: false, ruVoices: [] }));
 
   // 3. Content pools in one file (preloaded into the browser stand-in for fs).
   /** @type {Record<string, string>} */
   const pools = {};
   const poolDir = path.join(ROOT, 'games', 'data', 'pools');
   for (const f of fs.readdirSync(poolDir).filter((x) => x.endsWith('.json'))) pools['/games/data/pools/' + f] = fs.readFileSync(path.join(poolDir, f), 'utf8');
+  // The Russian layer (games/data/ru): a Russian room in the browser build deals Russian cards too.
+  const ruDir = path.join(ROOT, 'games', 'data', 'ru');
+  for (const f of fs.readdirSync(ruDir).filter((x) => x.endsWith('.json'))) pools['/games/data/ru/' + f] = fs.readFileSync(path.join(ruDir, f), 'utf8');
   // The word-frequency list for The Deep End's off-chart answers (games/rarity.js).
   pools['/games/data/wordfreq.json'] = fs.readFileSync(path.join(ROOT, 'games', 'data', 'wordfreq.json'), 'utf8');
   write(path.join(OUT, 'content', 'pools.json'), JSON.stringify(pools));

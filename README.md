@@ -18,6 +18,20 @@ Built with Node, Express, and Socket.IO. No client build step — the browser
 gets plain JS/HTML/CSS, nothing to compile. Rooms are in-memory and ephemeral
 (a server restart clears them).
 
+## Languages
+
+English, Français, and **Русский** — picked in the TV's ⚙ Settings → 🌐 Language. The room keeps the
+choice (phones follow it, including new players and reconnects). Russian covers the whole game: the
+TV, the phones, all 14 content banks (18,356 records, 100%), every game mode, and the narrator, who
+speaks Russian locally (Silero TTS, no internet needed once the image is built). See
+[docs/russian.md](docs/russian.md).
+
+## Your own prompts
+
+Add your own questions and prompts either in the web editor (`/admin` → ✏️ Content, with a language
+picker) or as files in `content/` (`"lang": "ru"` for a Russian room). Full guide, in Russian:
+[docs/add-your-own-questions.md](docs/add-your-own-questions.md).
+
 ## Running it
 
 ```

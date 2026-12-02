@@ -11,8 +11,8 @@ interface RoomSettings {
   spicy: boolean;
   /** Red vs Blue team mode. */
   teams: boolean;
-  /** UI + content language (French pack for prompt games). */
-  lang?: 'en' | 'fr';
+  /** UI + content language (French pack for prompt games; 'ru' draws the Russian layer only). */
+  lang?: 'en' | 'fr' | 'ru';
   /** A game's own rounds / timer, overriding the room-wide ones for that game (games/play-options.js). */
   perGame?: Record<string, { rounds?: number; timerScale?: number }>;
 }
@@ -76,6 +76,9 @@ interface Room {
   flushTimer?: NodeJS.Timeout | null;
   lastFlush?: number;
   dbgKey?: string;
+  /** The game list with each game's content language, cached per language/settings (core/rooms.js gamesFor). */
+  gameList?: any[];
+  gameListKey?: string;
 }
 
 interface GameMeta {

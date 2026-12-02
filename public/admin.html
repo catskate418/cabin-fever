@@ -9,40 +9,41 @@
 </head>
 <body class="play admin-page">
   <main id="screen">
-    <h1>⚙ House rules</h1>
+    <h1 data-i18n="⚙ House rules" data-ru="⚙ Правила дома">⚙ House rules</h1>
     <section class="hl-card">
-      <h2>Timers per game</h2>
-      <p class="hint">Multiplies the TV's timer setting for that game (1× = normal).</p>
+      <h2 data-i18n="Timers per game" data-ru="Таймеры по играм">Timers per game</h2>
+      <p class="hint" data-i18n="Multiplies the TV's timer setting for that game (1× = normal)." data-ru="Умножает настройку таймера для этой игры (1× = обычно).">Multiplies the TV's timer setting for that game (1× = normal).</p>
       <div id="timers" class="admin-grid"></div>
     </section>
     <section class="hl-card">
-      <h2>🌶 18+ share</h2>
-      <p class="hint">When 18+ is on, how often a prompt comes from the spicy side.</p>
+      <h2 data-i18n="🌶 18+ share" data-ru="🌶 Доля 18+">🌶 18+ share</h2>
+      <p class="hint" data-i18n="When 18+ is on, how often a prompt comes from the spicy side." data-ru="Когда 18+ включён — как часто задание берётся из взрослой части.">When 18+ is on, how often a prompt comes from the spicy side.</p>
       <input type="range" id="spicy" min="0" max="60" step="5"> <b id="spicy-val"></b>
     </section>
     <section class="hl-card">
-      <h2>🚫 Banned words</h2>
-      <p class="hint">Comma-separated. Masked in answers (d★★k) and never drawn in prompts.</p>
+      <h2 data-i18n="🚫 Banned words" data-ru="🚫 Запрещённые слова">🚫 Banned words</h2>
+      <p class="hint" data-i18n="Comma-separated. Masked in answers (d★★k) and never drawn in prompts." data-ru="Через запятую. Маскируются в ответах (д★★к) и не попадают в задания.">Comma-separated. Masked in answers (d★★k) and never drawn in prompts.</p>
       <textarea id="banned" rows="3"></textarea>
     </section>
-    <button id="save-rules" class="wide">Save house rules</button>
+    <button id="save-rules" class="wide" data-i18n="Save house rules" data-ru="Сохранить правила">Save house rules</button>
     <p id="rules-msg" class="hint" aria-live="polite"></p>
 
-    <h1>✏️ Content</h1>
+    <h1 data-i18n="✏️ Content" data-ru="✏️ Контент">✏️ Content</h1>
     <section class="hl-card">
       <label>Pool <select id="pool"></select></label>
-      <input id="search" placeholder="Search…" autocomplete="off">
+      <input id="search" placeholder="Search…" data-ru-placeholder="Поиск…" autocomplete="off">
       <p id="count" class="hint"></p>
       <ul id="items" class="admin-items"></ul>
-      <button id="more" class="ghost-btn" hidden>Show more</button>
+      <button id="more" class="ghost-btn" data-i18n="Show more" data-ru="Показать ещё" hidden>Show more</button>
     </section>
     <section class="hl-card">
-      <h2>Add your own</h2>
+      <h2 data-i18n="Add your own" data-ru="Добавить своё">Add your own</h2>
       <form id="add-form"></form>
       <p id="add-msg" aria-live="polite"></p>
     </section>
   </main>
   <script src="/common.js"></script>
+  <script src="/i18n.js"></script>
   <script src="/admin.js"></script>
 </body>
 </html>

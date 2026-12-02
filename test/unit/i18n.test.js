@@ -38,20 +38,43 @@ test('UI dictionary covers every game rule line and blurb, and its patterns tran
   global.window = global.window || {};
   window.Rumpus = window.Rumpus || {};
   global.MutationObserver = global.MutationObserver || class { observe() {} disconnect() {} };
+  // A body stub: setLang() fixes up what is on the page (there is no page here).
+  global.document = /** @type {any} */ (global.document || {
+    body: { nodeType: 1, closest: () => null, getAttribute: () => null, querySelectorAll: () => [] },
+    documentElement: { lang: 'en' },
+    querySelectorAll: () => [],
+    createTreeWalker: () => ({ nextNode: () => null }),
+  });
   require('../../public/i18n.js');
-  const { FR, tr } = window.Rumpus.i18n;
+  const i18n = window.Rumpus.i18n;
+  const { FR, RU, tr } = i18n;
   const host = fs.readFileSync(path.join(ROOT, 'public/host.js'), 'utf8');
   const rules = host.slice(host.indexOf('const RULES = {'), host.indexOf('};', host.indexOf('const RULES = {')));
   for (const [, line] of rules.matchAll(/'((?:[^'\\]|\\.)+)'/g)) {
     const t = line.replace(/\\'/g, "'");
     if (/^[a-z]+$/.test(t)) continue;
     assert.ok(FR[t], `no French for rule "${t}"`);
+    assert.ok(RU[t], `no Russian for rule "${t}"`);
   }
   for (const f of fs.readdirSync(path.join(ROOT, 'games')).filter((x) => x.endsWith('.js'))) {
     const m = fs.readFileSync(path.join(ROOT, 'games', f), 'utf8').match(/blurb: '((?:[^'\\]|\\.)+)'/);
-    if (m && !f.startsWith('night')) assert.ok(FR[m[1].replace(/\\'/g, "'")], `no French blurb for ${f}`);
+    if (m && !f.startsWith('night')) {
+      assert.ok(FR[m[1].replace(/\\'/g, "'")], `no French blurb for ${f}`);
+      assert.ok(RU[m[1].replace(/\\'/g, "'")], `no Russian blurb for ${f}`);
+    }
   }
+  i18n.setLang('fr');
   assert.strictEqual(tr('Round 2 of 5'), 'Manche 2 sur 5');
   assert.strictEqual(tr('  Vote cast '), '  Vote enregistré ');
   assert.strictEqual(tr('a player answer'), null, 'unknown text is left alone');
+  i18n.setLang('ru');
+  assert.strictEqual(document.documentElement.lang, 'ru');
+  assert.strictEqual(tr('Round 2 of 5'), 'Раунд 2 из 5');
+  assert.strictEqual(tr('  Vote cast '), '  Голос учтён ');
+  assert.strictEqual(tr('a player answer'), null, 'unknown text is left alone');
+  // Russian plurals: 1 голос, 2 голоса, 5 голосов, 11 голосов, 21 голос, 0 голосов.
+  assert.deepStrictEqual([1, 2, 5, 11, 21, 0].map((n) => i18n.count(n, { one: 'голос', few: 'голоса', many: 'голосов' })),
+    ['голос', 'голоса', 'голосов', 'голосов', 'голос', 'голосов']);
+  i18n.setLang('en');
+  assert.strictEqual(tr('Round 2 of 5'), null, 'English leaves text as it is');
 });

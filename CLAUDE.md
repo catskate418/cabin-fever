@@ -61,6 +61,28 @@ testing tools: `docs/design/testing-and-bots.md`. The short version:
 - Every new game or mechanic: teach `games/bot-brain.js`, run `test/playtest.js` at 4 and 6 players,
   compare with the targets, and record the result in `docs/future-features/playtest-findings.md`.
 
+## Languages
+
+Three room languages: English, Français and **Русский** (`room.settings.lang`, picked in ⚙ Settings →
+🌐 Language). Russian is a full layer, not a skin:
+
+- UI: `public/i18n.js` (`RU` dictionary keyed by the English text, `t()`, `count()` with
+  `Intl.PluralRules('ru')`, `game(id, name)`). Player text — nicknames, answers, prompts, drawings —
+  is never translated (`tr()` refuses a nickname in the room; `.podium`, `.answers`, `.prompt`… are
+  skipped).
+- Content: `content-src/ru/` (hand-edited, id-keyed) → `games/data/ru/` via
+  `python3 tools/build-ru-content.py`. Every record has a Russian clone with `id: "ru:<id>"`,
+  `lang: "ru"` and its source's licence. A Russian room draws Russian only; if a game cannot fill its
+  draw it refuses to start (`room:event {type:'noContent'}`) instead of dealing English cards.
+  `npm run check:ru` = coverage report + stale check.
+- Voice: Silero TTS v5 (Russian) on the server (`core/ru-voice.js`, `core/ru-voice-worker.py`), five
+  voices; prepared offline by `tools/prepare-silero-ru.py`. The TV never feeds English text to a
+  Russian voice: `say()` translates through the dictionary and stays silent (subtitle only) if no
+  Cyrillic is left.
+- Fonts: Press Start 2P (has Cyrillic) + **Cabin Pixel** (Cyrillic subset of DotGothic16) for body
+  text, since VT323 has no Cyrillic. `html:lang(ru)` switches the body font.
+- Docs: `docs/russian.md` (how to run it), `docs/russian-report.md` (what was checked).
+
 ## Content rules (keep it fun)
 
 - Quality over quantity; **specific beats generic**; make prompts about the people in the room.

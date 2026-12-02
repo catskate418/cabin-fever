@@ -7,6 +7,12 @@
 const { BaseGame, cleanText } = require('./base');
 const library = require('./library');
 
+const RU_BUILTIN = [
+  'Назови жёлтый фрукт', 'Назови то, что берут на пляж', 'Назови известного волшебника',
+  'Назови зверя, которого можно встретить в домике', 'Назови начинку для пиццы',
+  'Назови то, чего люди боятся', 'Назови блюдо на завтрак', 'Назови настольную игру',
+  'Назови что-нибудь из холодильника', 'Назови то, что есть в каждом доме',
+];
 const BUILTIN = [
   'Name a fruit that is yellow',
   'Name something you bring to the beach',
@@ -102,7 +108,8 @@ class MajorityGame extends BaseGame {
     const item = library.drawOne('majority', { spicy: this.spicy(), lang: this.room.settings.lang });
     this.poolName = 'majority';
     this.item = item;
-    this.prompt = (item && item.text) || BUILTIN[this.round % BUILTIN.length];
+    const fallback = this.lang() === 'ru' ? RU_BUILTIN : BUILTIN;
+    this.prompt = (item && item.text) || fallback[this.round % fallback.length];
     this.answers = new Map();
     this.bets = new Map();
     this.groups = [];

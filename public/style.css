@@ -1,7 +1,10 @@
 /* Rumpus — pixel-art theme. AGPLv3, see LICENSE.
- * Fonts: Press Start 2P + VT323 (SIL OFL), bundled in /fonts — zero external loads. */
+ * Fonts: Press Start 2P + VT323 (SIL OFL), bundled in /fonts — zero external loads.
+ * Russian: Press Start 2P has Cyrillic; VT323 does not, so Russian body text uses Cabin Pixel
+ * (a Cyrillic subset of DotGothic16, SIL OFL — fonts/OFL-CabinPixel.txt). Both are local files. */
 @font-face { font-family: 'Press Start 2P'; src: url('/fonts/PressStart2P-Regular.ttf') format('truetype'); font-display: swap; }
 @font-face { font-family: 'VT323'; src: url('/fonts/VT323-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Cabin Pixel'; src: url('/fonts/CabinPixel-Regular.ttf') format('truetype'); font-display: swap; }
 
 :root {
   --bg: #14121f;
@@ -19,6 +22,13 @@
   --pixel: 'Press Start 2P', monospace;
   --body: 'VT323', 'Courier New', monospace;
 }
+
+/* Russian: one font for a whole Russian phrase (digits and Latin room codes included), so nothing
+ * looks glued together from two typefaces. Press Start 2P already carries Cyrillic. */
+html:lang(ru) { --body: 'Cabin Pixel', 'Press Start 2P', monospace; }
+html:lang(ru) body { letter-spacing: 0; }
+/* Cabin Pixel is denser than VT323: a touch more line height keeps Russian prompts readable. */
+html:lang(ru) body.play { line-height: 1.35; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -667,7 +677,12 @@ body.host.in-game.sidebar-peek #sidebar { display: flex; position: fixed; top: 5
 /* ---------- /admin ---------- */
 .admin-page #screen { max-width: 820px; margin: 0 auto; padding: 16px; }
 .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; }
-.admin-grid label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.admin-grid label { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; }
+/* A game's name and its timer side by side: the name wraps instead of running under the select
+   ("Штормовое предупреждение" is wider than the column in the pixel font). */
+.admin-grid label { flex-wrap: wrap; }
+.admin-grid label > select, .admin-grid label > input { flex: 0 1 auto; max-width: 100%; }
+html[lang="ru"] .admin-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .admin-page textarea, .admin-page input:not([type]), .admin-page select { width: 100%; box-sizing: border-box; }
 .admin-items { list-style: none; padding: 0; max-height: 50vh; overflow-y: auto; }
 .admin-items li { display: flex; gap: 10px; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 2px solid var(--edge); }
@@ -1045,6 +1060,33 @@ body.host ol.answers.two-col li { break-inside: avoid; }
 body.host .settings-more .link-btn, body.host .settings-more .hl-link { display: inline-flex; align-items: center; gap: 0.5vw;
   background: var(--panel2); color: var(--ink); text-decoration: none; padding: 0.8vh 1.1vw; line-height: 1.2; text-align: left; }
 .settings-more .more-close { grid-column: 1 / -1; justify-self: end; font-size: clamp(10px, 1.6vh, 18px); }
+
+/* ---- Russian ⚙ Settings ----------------------------------------------------------------
+   Russian words are longer than the English ones in the same pixel font, so this panel gets a
+   layout of its own. English and French keep exactly the rules above.
+   (html[lang] outranks the plain `body.host .settings-more` font rule further down this file.) */
+html[lang="ru"] body.host .settings-more {
+  /* Columns fit the screen (a fixed four was narrower than "дальтоников"), and a step smaller text
+     lets the longest select choice ("Евгений — мужской") fit whole. Tighter gaps keep the panel on
+     one screen at 720p, where three columns of Russian run a little taller than four of English. */
+  font-size: max(17px, 1.55vh);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 1.4vh 1.6vw;
+  padding-top: 2vh;
+}
+html[lang="ru"] body.host .settings-more h3,
+html[lang="ru"] body.host .settings-more .more-close,
+html[lang="ru"] body.host .settings-more .voice-status { font-size: max(16px, 1.5vh); }
+/* Labels and toggles wrap at spaces inside their column, never past the panel edge (a word only
+   breaks if it cannot fit on a line of its own). */
+html[lang="ru"] body.host .settings-more label { flex-wrap: wrap; min-width: 0; overflow-wrap: break-word; }
+html[lang="ru"] body.host .settings-more .toggle { flex-wrap: wrap; align-items: flex-start; overflow-wrap: break-word; }
+html[lang="ru"] body.host .settings-more .toggle input { margin-top: 0.15em; }
+html[lang="ru"] body.host .settings-more .more-group { gap: 0.8vh; }
+html[lang="ru"] body.host .settings-more select { width: 100%; min-width: 0; }
+/* The remote's "what changed" toast moves to the top while the panel is open: at the bottom it sat
+   on ✓ Готово. (:has is fine on current Chrome, the TV's target.) */
+html[lang="ru"] body.host:has(.settings-more:not([hidden])) .remote-toast { bottom: auto; top: 4vh; }
 
 /* ---- Phone join + lobby, cleaner (Nov 13): name and look up top, Join always in reach; the full
    character maker opens with "Customise"; the lobby fits one screen. */

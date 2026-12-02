@@ -88,6 +88,8 @@ test('phone: a sent form ignores another submit, and sends which prompt it answe
     querySelector: (/** @type {string} */ sel) => (sel === 'input' ? { value: 'funny' } : sel === 'button.sent' ? (btn.sent ? btn : null) : btn),
   };
   const ctx = vm.createContext({
+    // play.js's own UI helpers (English here: the dictionary is the page's).
+    L: (/** @type {string} */ t) => t, i18n: { t: (/** @type {string} */ en) => en, count: (/** @type {number} */ n, /** @type {any} */ f) => f.other || f.one },
     gameView: { addEventListener: (/** @type {string} */ ev, /** @type {any} */ fn) => { if (ev === 'submit') onSubmit = fn; } },
     window: { Rumpus: { haptic() {} } }, document: { querySelector: () => null },
     send: (/** @type {any} */ p) => sent.push(p), nope() {}, state: { gameState: { slot: 4 } },
@@ -194,6 +196,9 @@ test('phone: a queued join is sent again after the link drops, and the button co
   const noop = () => {};
   const el = () => ({ addEventListener: noop, setAttribute: noop, hidden: false, dataset: {}, textContent: '', innerHTML: '' });
   const ctx = vm.createContext({
+    L: (/** @type {string} */ t) => t, i18n: { t: (/** @type {string} */ en) => en, count: (/** @type {number} */ n, /** @type {any} */ f) => f.other || f.one, game: (/** @type {string} */ _id, /** @type {string} */ en) => en },
+    // The server's message codes (play.js's own copy of core/rooms.js SERVER_TEXT).
+    serverText: (/** @type {string} */ code) => (code === 'queued' ? "You're next! {game} is on right now — you'll join as soon as it ends. Keep this page open." : ''),
     joinForm: { addEventListener: (/** @type {string} */ _e, /** @type {any} */ fn) => { submit = fn; }, querySelector: () => button, setAttribute: noop },
     joinError: { textContent: '', addEventListener: noop, insertAdjacentHTML: noop },
     codeInput: { value: 'ABCD' }, nickInput: { value: 'Sam' }, leaveBtn: el(), banner: el(),

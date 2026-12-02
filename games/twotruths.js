@@ -18,6 +18,11 @@ const JUDGE_MS = parseInt(process.env.RUMPUS_TT_JUDGE_MS || '35000', 10);
 const STEP_MS = parseInt(process.env.RUMPUS_TT_STEP_MS || '3200', 10);
 const RIGHT = 100, FOOLED = 50;
 
+const RU_BUILTIN = [
+  'Самая мелочная вещь, которую я когда-либо делал', 'Худшая стрижка в моей жизни',
+  'Самое странное, во что я верил в детстве', 'Самый глупый способ, которым я поранился',
+  'Мой самый необъяснимый страх', 'Случай, когда я избежал наказания',
+];
 const BUILTIN = [
   'The pettiest thing I\'ve ever done', 'The worst haircut I\'ve ever had', 'The strangest thing I believed as a kid',
   'The dumbest way I\'ve ever hurt myself', 'My most irrational fear', 'A time I got away with something',
@@ -56,9 +61,10 @@ class TwoTruthsGame extends BaseGame {
   nextRound() {
     if (this.round >= this.totalRounds) return this.gameOver();
     this.round += 1;
-    const item = library.drawOne('confessions', { spicy: this.spicy() });
+    const item = library.drawOne('confessions', { spicy: this.spicy(), lang: this.lang() });
     this.item = item;
-    this.prompt = (item && item.text) || BUILTIN[(this.round - 1) % BUILTIN.length];
+    const fallback = this.lang() === 'ru' ? RU_BUILTIN : BUILTIN;
+    this.prompt = (item && item.text) || fallback[(this.round - 1) % fallback.length];
     // Secret roles: about half lie (never nobody, never everyone), different every round.
     const ids = this.rng.shuffle(this.playerIds());
     const n = ids.length;

@@ -8,6 +8,16 @@ const { BaseGame } = require('./base');
 const library = require('./library');
 
 // { q, answer, unit? } — keep answers to well-established facts.
+const RU_BUILTIN = [
+  { q: 'Сколько клавиш у обычного пианино?', answer: 88 },
+  { q: 'В каком году вышел первый iPhone?', answer: 2007 },
+  { q: 'Сколько костей в теле взрослого человека?', answer: 206 },
+  { q: 'Какова высота Эвереста в метрах?', answer: 8849, unit: 'm' },
+  { q: 'Сколько государств в ООН?', answer: 193 },
+  { q: 'Сколько минут в неделе?', answer: 10080 },
+  { q: 'В каком году пала Берлинская стена?', answer: 1989 },
+  { q: 'Сколько сердец у осьминога?', answer: 3 },
+];
 const BUILTIN = [
   { q: 'How many keys are on a standard piano?', answer: 88 },
   { q: 'In what year was the first iPhone released?', answer: 2007 },
@@ -56,8 +66,11 @@ const RANK_POINTS = [300, 200, 100];
  * ~1000× too big. Both marks: the last one is the decimal point. One comma: thousands only with
  * several commas ("1,234,567") or, in an English room, exactly 3 digits after it ("3,785").
  * Spaces and apostrophes are thousands separators ("3 785", "3'785").
+ * A Russian room reads "3,5" as a decimal too (comma is the decimal mark in Russian), so it is treated
+ * like French here.
  * @param {unknown} raw @param {string} [lang] */
 function parseGuess(raw, lang) {
+  const commaDecimal = lang === 'fr' || lang === 'ru';
   if (typeof raw === 'number') return raw;
   if (typeof raw !== 'string') return NaN;
   let s = raw.trim().replace(/[\s\u00a0\u202f']/g, '');
@@ -67,7 +80,7 @@ function parseGuess(raw, lang) {
     s = lastComma > lastDot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
   } else if (lastComma >= 0) {
     const commas = (s.match(/,/g) || []).length;
-    const thousands = commas > 1 || (s.length - lastComma - 1 === 3 && lang !== 'fr');
+    const thousands = commas > 1 || (s.length - lastComma - 1 === 3 && !commaDecimal);
     s = thousands ? s.replace(/,/g, '') : s.replace(',', '.');
   } else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, ''); // "1.234.567"
   return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : NaN;
@@ -127,7 +140,8 @@ class ClosestGame extends BaseGame {
   nextRound() {
     if (this.round >= this.totalRounds) return this.gameOver();
     this.round += 1;
-    this.q = /** @type {{ q: string, answer: number, unit?: string, src?: string }} */ (/** @type {unknown} */ (library.drawOne('closest', { spicy: this.spicy() }) || BUILTIN[this.round % BUILTIN.length]));
+    const fallback = this.lang() === 'ru' ? RU_BUILTIN : BUILTIN;
+    this.q = /** @type {{ q: string, answer: number, unit?: string, src?: string }} */ (/** @type {unknown} */ (library.drawOne('closest', { spicy: this.spicy(), lang: this.lang() }) || fallback[this.round % fallback.length]));
     this.poolName = 'closest';
     this.item = this.q;
     this.guesses = new Map();

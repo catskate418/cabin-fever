@@ -123,13 +123,15 @@ class TriviaGame extends BaseGame {
     this.askQuestion();
   }
 
-  // Categories with enough questions for the current 18+ setting.
+  // Categories with enough questions for the current 18+ setting and the room's language (an English
+  // room never offers a Russian category, and the other way round).
   availableCategories() {
     /** @type {Map<string, number>} */
     const counts = new Map();
     const spicy = this.spicy();
+    const lang = this.lang();
     for (const q of library.load('trivia').all) {
-      if (!q.cat || (q.a && !spicy)) continue;
+      if (!q.cat || (q.a && !spicy) || (q.lang || 'en') !== lang) continue;
       counts.set(q.cat, (counts.get(q.cat) || 0) + 1);
     }
     return [...counts.entries()].filter(([, n]) => n >= MIN_PER_CATEGORY).map(([c]) => c);
@@ -180,9 +182,10 @@ class TriviaGame extends BaseGame {
     const cat = this.category;
     // Never two questions on the same franchise/title in one game (the pool tags them by topic).
     const fresh = (/** @type {PoolItem} */ q) => !q.topic || !this.usedTopics.has(String(q.topic));
-    this.question = /** @type {TriviaQ} */ (/** @type {unknown} */ ((cat && library.drawOne('trivia', { spicy, filter: (/** @type {PoolItem} */ q) => q.cat === cat && fresh(q) }))
-      || library.drawOne('trivia', { spicy, filter: fresh })
-      || library.drawOne('trivia', { spicy })
+    const lang = this.lang();
+    this.question = /** @type {TriviaQ} */ (/** @type {unknown} */ ((cat && library.drawOne('trivia', { spicy, lang, filter: (/** @type {PoolItem} */ q) => q.cat === cat && fresh(q) }))
+      || library.drawOne('trivia', { spicy, lang, filter: fresh })
+      || library.drawOne('trivia', { spicy, lang })
       || QUESTIONS[this.round % QUESTIONS.length]));
     const tp = /** @type {any} */ (this.question).topic;
     if (tp) this.usedTopics.add(String(tp));

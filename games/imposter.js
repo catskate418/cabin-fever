@@ -10,6 +10,20 @@ const { BaseGame, cleanText } = require('./base');
 const library = require('./library');
 
 // { category, words: [8+] }
+const RU_BUILTIN = [
+  { category: 'Туристическое снаряжение', words: ['Палатка', 'Фонарь', 'Спальник', 'Компас', 'Каноэ', 'Топор', 'Холодильник', 'Спрей от комаров'] },
+  { category: 'Животные', words: ['Лось', 'Бобр', 'Пингвин', 'Жираф', 'Осьминог', 'Кенгуру', 'Сова', 'Енот'] },
+  { category: 'Еда', words: ['Пицца', 'Суши', 'Тако', 'Блины', 'Пельмени', 'Спагетти', 'Бургер', 'Карри'] },
+  { category: 'Профессии', words: ['Пожарный', 'Стоматолог', 'Пилот', 'Повар', 'Учитель', 'Космонавт', 'Сантехник', 'Спасатель'] },
+  { category: 'Места', words: ['Аэропорт', 'Больница', 'Библиотека', 'Пляж', 'Казино', 'Зоопарк', 'Кинотеатр', 'Спортзал'] },
+  { category: 'Спорт', words: ['Хоккей', 'Теннис', 'Гольф', 'Боулинг', 'Сёрфинг', 'Бокс', 'Кёрлинг', 'Баскетбол'] },
+  { category: 'Домашние вещи', words: ['Тостер', 'Пылесос', 'Зеркало', 'Диван', 'Холодильник', 'Лампа', 'Блендер', 'Подушка'] },
+  { category: 'Погода', words: ['Гроза', 'Метель', 'Радуга', 'Туман', 'Град', 'Жара', 'Смерч', 'Морось'] },
+  { category: 'Инструменты', words: ['Гитара', 'Барабаны', 'Скрипка', 'Труба', 'Пианино', 'Губная гармошка', 'Банджо', 'Флейта'] },
+  { category: 'Транспорт', words: ['Велосипед', 'Вертолёт', 'Подлодка', 'Трактор', 'Мотоцикл', 'Парусник', 'Поезд', 'Снегоход'] },
+  { category: 'Праздники', words: ['Хэллоуин', 'Рождество', 'Новый год', 'День святого Валентина', 'Пасха', 'Масленица', 'День рождения', 'Иван Купала'] },
+  { category: 'Фэнтези', words: ['Дракон', 'Волшебник', 'Единорог', 'Замок', 'Русалка', 'Тролль', 'Призрак', 'Вампир'] },
+];
 const BUILTIN = [
   { category: 'Camping gear', words: ['Tent', 'Lantern', 'Sleeping bag', 'Compass', 'Canoe', 'Hatchet', 'Cooler', 'Bug spray'] },
   { category: 'Animals', words: ['Moose', 'Beaver', 'Penguin', 'Giraffe', 'Octopus', 'Kangaroo', 'Owl', 'Raccoon'] },
@@ -69,11 +83,13 @@ class ImposterGame extends BaseGame {
     this.round += 1;
     const item = library.drawOne('imposter', {
       spicy: this.spicy(),
+      lang: this.lang(),
       filter: (/** @type {PoolItem} */ x) => Array.isArray(x.words) && x.words.length >= 4,
     });
     this.poolName = 'imposter';
     this.item = item;
-    const fallback = BUILTIN[this.round % BUILTIN.length];
+    const deck = this.lang() === 'ru' ? RU_BUILTIN : BUILTIN;
+    const fallback = deck[this.round % deck.length];
     this.category = item ? item.category : fallback.category;
     // Roles first: who the imposter is must not depend on how many words this card has.
     const ids = this.playerIds();

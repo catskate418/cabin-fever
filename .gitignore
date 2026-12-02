@@ -1,5 +1,8 @@
 node_modules/
 data/*.json
+data/*.log
+data/server.pid
+data/certs/
 
 # Bring your own deck: the real Cards Against Humanity card text is
 # CC BY-NC-SA (non-commercial), so it isn't shipped in this repo. Drop a
@@ -11,4 +14,10 @@ test/.music-fixture/
 coverage/
 dist/
 vendor/kokoro/
+/vendor/silero-ru/
+# Local scratch cache of tools/ru-machine-draft.py (drafts are committed as content-src/ru/*.tsv|json).
+content-src/ru/_mt-cache.json
 test/lab/out/
+
+# macOS
+.DS_Store

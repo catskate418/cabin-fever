@@ -65,8 +65,8 @@ class CrushGame extends BaseGame {
     this.picks = new Map();
     this.pairs = [];
     const spicy = this.spicy();
-    this.cards = new Map(this.playerIds().map((id) => [id, library.draw('crush-openers', 4, { spicy }).map((x) => x.text || '')]));
-    this.replyCards = library.draw('crush-replies', 3, { spicy }).map((x) => x.text || '');
+    this.cards = new Map(this.playerIds().map((id) => [id, library.draw('crush-openers', 4, { spicy, lang: this.lang() }).map((x) => x.text || '')]));
+    this.replyCards = library.draw('crush-replies', 3, { spicy, lang: this.lang() }).map((x) => x.text || '');
     this.phase = 'cr-mingle';
     this.setTimer(MINGLE_MS, () => this.toReply());
     this.push();

@@ -7,6 +7,20 @@
 const { BaseGame } = require('./base');
 const library = require('./library');
 
+const RU_BUILTIN = [
+  'Кто скорее всего заблудится на размеченной тропе?',
+  'Кто скорее всего выживет при зомби-апокалипсисе?',
+  'Кто скорее всего случайно станет знаменитым?',
+  'Кто скорее всего съест последнюю вкусняшку, не спросив?',
+  'Кто скорее всего заведёт слишком много питомцев?',
+  'Кто скорее всего уснёт первым?',
+  'Кто скорее всего выиграет гляделки с лосем?',
+  'Кто скорее всего первым заговорит с незнакомцем?',
+  'Кто скорее всего заплачет от рекламы?',
+  'Кто скорее всего забудет свой день рождения?',
+  'Кто скорее всего станет миллионером?',
+  'Кто скорее всего свалится в озеро в одежде?',
+];
 const BUILTIN = [
   'Who is most likely to get lost on a hiking trail?',
   'Who is most likely to survive a zombie apocalypse?',
@@ -71,7 +85,8 @@ class MostLikelyGame extends BaseGame {
     const item = library.drawOne('mostlikely', { spicy: this.spicy(), lang: this.room.settings.lang });
     this.poolName = 'mostlikely';
     this.item = item;
-    this.prompt = (item && item.text) || BUILTIN[this.round % BUILTIN.length];
+    const fallback = this.lang() === 'ru' ? RU_BUILTIN : BUILTIN;
+    this.prompt = (item && item.text) || fallback[this.round % fallback.length];
     this.spicyRound = !!(item && item.a);
     this.votes = new Map();
     this.result = null;

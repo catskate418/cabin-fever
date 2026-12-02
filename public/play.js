@@ -3,6 +3,27 @@
 
 
 const { esc, store, countdown, games, sprites, morph, playerImg , hit } = window.Rumpus;
+const i18n = window.Rumpus.i18n;
+/** A UI string in the room's language (the dictionary holds the English text as its key). */
+const L = (/** @type {string} */ s) => (i18n.tr(s) || s);
+/** A server message (core/rooms.js SERVER_TEXT) in the room's language, parameters as data. */
+/** @type {Record<string, [string, string]>} code → [English, Russian] */
+const SERVER_LINES = {
+  noRoom: ['No room with that code.', 'Комнаты с таким кодом нет.'],
+  pickNick: ['Pick a nickname.', 'Введи ник.'],
+  taken: ['That nickname is taken.', 'Этот ник уже занят.'],
+  inGame: ['{name} is in a game right now — reopen it on that phone, or wait for the game to end.',
+    '{name} сейчас в игре — открой её на том телефоне или дождись конца игры.'],
+  full: ['Room is full ({max} players max).', 'Комната заполнена (максимум {max} игроков).'],
+  queued: ["You're next! {game} is on right now — you'll join as soon as it ends. Keep this page open.",
+    'Ты следующий! Сейчас идёт «{game}» — войдёшь, как только она закончится. Не закрывай страницу.'],
+};
+/** @param {string} code @param {Record<string, string | number>} [params] */
+function serverText(code, params) {
+  const pair = SERVER_LINES[code];
+  if (!pair) return '';
+  return i18n.t(pair[0], pair[1], params || {});
+}
 // Everyone is on the same Wi-Fi: open a WebSocket straight away (no long-polling warm-up; polling
 // only if a WebSocket can't be made), and reconnect quickly (a phone waking up should be back in a
 // second or two, not five).
@@ -226,7 +247,7 @@ gameView.addEventListener('invalid', (e) => { if (e.target instanceof HTMLElemen
 /** The form's button shows it went: ✓ Sent. @param {HTMLFormElement} f */
 const formSent = (f) => {
   const btn = f.querySelector('button[type=submit], button:not([type])');
-  if (btn && /** @type {HTMLElement} */ (btn).dataset) { btn.classList.add('sent'); /** @type {HTMLElement} */ (btn).dataset.label = btn.textContent || ''; btn.textContent = '✓ Sent'; }
+  if (btn && /** @type {HTMLElement} */ (btn).dataset) { btn.classList.add('sent'); /** @type {HTMLElement} */ (btn).dataset.label = btn.textContent || ''; btn.textContent = L('✓ Sent'); }
   window.Rumpus.haptic(12);
 };
 gameView.addEventListener('submit', (e) => {
@@ -294,12 +315,12 @@ function askToJoin(takeover) {
   joinError.textContent = '';
   store('rumpus.nick', nickInput.value.trim());
   joinBtn.disabled = true;
-  joinBtn.textContent = 'Joining…';
+  joinBtn.textContent = L('Joining…');
   joinForm.setAttribute('aria-busy', 'true');
   joinTimer = window.setTimeout(() => {
     resetJoinBtn();
     // Keep a more precise message if the connection already gave one (e.g. "same Wi-Fi as the TV").
-    if (!joinError.textContent) joinError.textContent = 'The TV did not respond. Check the room code and try again.';
+    if (!joinError.textContent) joinError.textContent = L('The TV did not respond. Check the room code and try again.');
   }, 10000);
   lastJoin = {
     code: codeInput.value, nickname: nickInput.value, avatar: myAvatar, device: DEVICE,
@@ -327,11 +348,11 @@ const resetJoinBtn = () => {
   joinTimer = null;
   joinForm.setAttribute('aria-busy', 'false');
   joinBtn.disabled = false;
-  joinBtn.textContent = 'Join ▶';
+  joinBtn.textContent = L('Join ▶');
 };
 
 leaveBtn.addEventListener('click', () => {
-  if (!confirm('Leave this room? Your score in this game is lost.')) return;
+  if (!confirm(L('Leave this room? Your score in this game is lost.'))) return;
   ended = true;
   sleepOk(); // the seat is over: let the screen sleep again
   socket.emit('player:leave');
@@ -344,7 +365,7 @@ leaveBtn.addEventListener('click', () => {
 let lostTimer = null;
 const conn = /** @type {HTMLElement} */ (document.getElementById('conn-dot'));
 /** @param {'ok' | 'wait' | 'lost'} st */
-const setConn = (st) => { conn.dataset.state = st; conn.title = st === 'ok' ? 'Connected to the TV' : 'Reconnecting…'; };
+const setConn = (st) => { conn.dataset.state = st; conn.title = st === 'ok' ? L('Connected to the TV') : L('Reconnecting…'); };
 /** The room code in the link (?code=), which a seat saved from another room doesn't override. */
 const linkCode = () => String(codeInput.value || '').toUpperCase().slice(0, 4);
 const seat0 = store('rumpus.seat');
@@ -352,7 +373,7 @@ const seat0 = store('rumpus.seat');
 let restoring = !!(seat0 && seat0.code && seat0.token && !(linkCode() && seat0.code !== linkCode()));
 // Never left on the spinner: a TV that doesn't answer the rejoin (gone, or its room closed) gives the form back.
 if (restoring) setTimeout(() => { if (restoring && !me && !ended) { restoring = false; showJoin(); } }, 12000);
-if (restoring) showMessage('<div class="loading-card"><div class="spinner" aria-hidden="true"></div><h1>Getting your seat back…</h1><p>Connecting to the TV</p></div>');
+if (restoring) showMessage(`<div class="loading-card"><div class="spinner" aria-hidden="true"></div><h1>${L('Getting your seat back…')}</h1><p>${L('Connecting…')}</p></div>`);
 socket.on('connect', () => {
   if (lostTimer) { clearTimeout(lostTimer); lostTimer = null; }
   banner.hidden = true;
@@ -388,12 +409,15 @@ socket.on('player:queued', (/** @type {any} */ msg) => {
   if (joinTimer !== null) { clearTimeout(joinTimer); joinTimer = null; }
   queuedJoin = lastJoin;
   joinBtn.disabled = true;
-  joinError.textContent = `You're next! ${String(msg.game || 'A game')} is on right now — you'll join as soon as it ends. Keep this page open.`;
+  joinError.textContent = serverText('queued', { game: i18n.game(msg.gameId || '', String(msg.game || 'A game')) })
+    || `You're next! ${String(msg.game || 'A game')} is on right now — you'll join as soon as it ends. Keep this page open.`;
 });
 socket.on('player:joinError', (/** @type {any} */ msg) => {
   queuedJoin = null;
   resetJoinBtn();
-  joinError.textContent = msg.reason || 'Could not join.';
+  // The TV sends a code; the phone's own dictionary has the line in the room's language (the English
+  // `reason` is only a fallback for a page from an older build).
+  joinError.textContent = msg.code ? serverText(msg.code, msg.params) || msg.reason : msg.reason || L('Could not join.');
   // The name is in use by someone who is connected. If that's this person on another browser or
   // tab, one tap moves the seat here (the other screen is told).
   if (msg.taken) joinError.insertAdjacentHTML('beforeend', ' <button type="button" class="ghost-btn" data-thats-me>That\'s me — play here</button>');
@@ -403,12 +427,12 @@ socket.on('player:replaced', () => {
   ended = true;
   sleepOk(); // the seat is over: let the screen sleep again
   socket.disconnect();
-  showMessage('<div class="loading-card"><h1>You\'re playing in another tab</h1><p>Your character moved to the other tab or window on this phone.</p><button class="wide" data-takeback>Play here instead</button></div>');
+  showMessage(`<div class="loading-card"><h1>${L("You're playing in another tab")}</h1><p>${L('Your character moved to the other tab or window on this phone.')}</p><button class="wide" data-takeback>${L('Play here instead')}</button></div>`);
 });
 document.addEventListener('click', (e) => {
   if (!hit(e.target, '[data-takeback]')) return;
   ended = false;
-  showMessage('<div class="loading-card"><div class="spinner" aria-hidden="true"></div><h1>Taking your seat back…</h1></div>');
+  showMessage(`<div class="loading-card"><div class="spinner" aria-hidden="true"></div><h1>${L('Taking your seat back…')}</h1></div>`);
   socket.connect();
 });
 // Waking up (screen on, back to the tab): check the link at once instead of waiting for a ping.
@@ -477,7 +501,7 @@ function wakeHint() {
   const el = document.createElement('div');
   el.className = 'wake-hint';
   el.setAttribute('role', 'status');
-  el.textContent = 'Your screen may go to sleep during the game — turn off low-power mode, or tap now and then.';
+  el.textContent = L('Your screen may go to sleep during the game — turn off low-power mode, or tap now and then.');
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 9000);
 }
@@ -507,7 +531,7 @@ socket.on('player:kicked', () => {
   // Hang up: in the browser build a closed link redials by itself, so a kicked phone kept a live
   // link (pings every 2 s) to the TV for good.
   setTimeout(() => socket.disconnect(), 200);
-  showMessage('<h1>You were removed from the room</h1><p><a href="/play">Join again</a></p>');
+  showMessage(`<h1>${L('You were removed from the room')}</h1><p><a href="/play">${L('Join again')}</a></p>`);
 });
 socket.on('room:stateUpdate', (/** @type {any} */ msg) => {
   // Drawings come once (core/rooms.js sendState): keep them even if this update isn't drawn.
@@ -521,12 +545,12 @@ socket.on('disconnect', () => {
   setConn('wait');
   if (joinTimer !== null) {
     resetJoinBtn();
-    joinError.textContent = 'Connection lost. Try joining again when the TV reconnects.';
+    joinError.textContent = L('Connection lost. Try joining again when the TV reconnects.');
   } else if (queuedJoin && !me) {
     // Waiting in line: the TV dropped us from it. We get back in line by ourselves on reconnect
     // (requeue); meanwhile the button works again, in case they'd rather tap.
     resetJoinBtn();
-    joinError.textContent = 'Connection lost — getting back in line when it reconnects…';
+    joinError.textContent = L('Connection lost — getting back in line when it reconnects…');
   }
   // Brief blips heal by themselves; only say something if it lasts.
   if (lostTimer) clearTimeout(lostTimer);
@@ -534,7 +558,7 @@ socket.on('disconnect', () => {
     lostTimer = null;
     if (socket.connected || ended) return;
     setConn('lost');
-    banner.innerHTML = '<span class="spinner small" aria-hidden="true"></span> Reconnecting to the TV… your seat is saved';
+    banner.innerHTML = `<span class="spinner small" aria-hidden="true"></span> ${L('Reconnecting to the TV… your seat is saved')}`;
     banner.hidden = false;
   }, 1500);
 });
@@ -566,7 +590,7 @@ function myScore() {
   return p ? p.score : 0;
 }
 
-const waiting = (/** @type {any} */ t) => `<h1>${t} ✓</h1><div class="waiting-art">${meAvatar('avatar huge bob')}</div><p>Waiting for the slowpokes… send some taunts below 👇</p>`;
+const waiting = (/** @type {any} */ t) => `<h1>${L(t)} ✓</h1><div class="waiting-art">${meAvatar('avatar huge bob')}</div><p>${L('Waiting for the slowpokes… send some taunts below 👇')}</p>`;
 function meAvatar(/** @type {any} */ cls) {
   const myId = me && me.playerId;
   const p = state && myId && state.players.find((/** @type {any} */ x) => x.id === myId);
@@ -577,61 +601,61 @@ function meAvatar(/** @type {any} */ cls) {
 function legacyPlayer(/** @type {any} */ phase, /** @type {any} */ g, /** @type {any} */ you) {
   switch (phase) {
     case 'trivia-category':
-      if (!you.isChooser) return `<h1>Category round!</h1><p>${esc(g.chooser)} is picking the next category… 🤔</p>`;
-      return `<h1>You're in last place 😅</h1><p>So YOU pick the next category:</p><div class="vote-list">` +
+      if (!you.isChooser) return `<h1>${L('Category round!')}</h1><p>${i18n.t(`${esc(g.chooser)} is picking the next category… 🤔`, `${esc(g.chooser)} выбирает следующую категорию… 🤔`)}</p>`;
+      return `<h1>${L("You're in last place 😅")}</h1><p>${L('So YOU pick the next category:')}</p><div class="vote-list">` +
         g.categoryOptions.map((/** @type {any} */ c, /** @type {any} */ i) => `<button class="vote-btn" data-send='{"choice":${i}}'>${esc(c)}</button>`).join('') + '</div>';
     case 'trivia-question':
       if (you.answered) return waiting('Locked in');
-      return `<p class="round-tag">Round ${g.round} of ${g.totalRounds}</p><h2 class="prompt">${esc(g.question)}</h2>
-        ${you.canDouble ? `<button type="button" class="ghost-btn dd-toggle" data-dd aria-pressed="false">🎲 Double Down? ×2 if right · −${you.doubleRisk || 300} if wrong (once per game)</button>` : ''}
+      return `<p class="round-tag">${i18n.t(`Round ${g.round} of ${g.totalRounds}`, `Раунд ${g.round} из ${g.totalRounds}`)}</p><h2 class="prompt">${esc(g.question)}</h2>
+        ${you.canDouble ? `<button type="button" class="ghost-btn dd-toggle" data-dd aria-pressed="false">${i18n.t(`🎲 Double Down? ×2 if right · −${you.doubleRisk || 300} if wrong (once per game)`, `🎲 Удвоить? ×2 за верный · −${you.doubleRisk || 300} за неверный (раз за игру)`)}</button>` : ''}
         <div class="vote-list">` +
         g.choices.map((/** @type {any} */ c, /** @type {any} */ i) => `<button class="vote-btn" data-send='{"choice":${i}}'>${esc(c)}</button>`).join('') + '</div>';
     case 'trivia-reveal':
-      return `<h1>${you.wasCorrect ? 'Nice! ✓' : you.answered ? 'Nope ✗' : 'No answer ⏱'}</h1><p class="prompt">${esc(g.choices[g.correct])}</p>${you.streak > 1 ? `<p class="streak">🔥 ${you.streak} in a row!</p>` : ''}`;
+      return `<h1>${you.wasCorrect ? L('Nice! ✓') : you.answered ? L('Nope ✗') : L('No answer ⏱')}</h1><p class="prompt">${esc(g.choices[g.correct])}</p>${you.streak > 1 ? `<p class="streak">${i18n.t(`🔥 ${you.streak} in a row!`, `🔥 Серия: ${you.streak}!`)}</p>` : ''}`;
     case 'cah-submit':
       if (you.isCzar) {
-        if (!you.nextOptions) return `<h1>You're the Card Czar</h1><p class="prompt">${esc(g.blackCard)}</p><p>Sit tight — everyone else is picking a card.</p>`;
-        if (you.nextPick != null) return `<h1>You're the Card Czar</h1><p class="prompt">${esc(g.blackCard)}</p><p>Next round's prompt is locked in ✓ — now wait for the cards.</p>`;
-        return `<h1>You're the Card Czar</h1><p>While everyone plays a card, choose <strong>next round's</strong> prompt:</p><div class="vote-list">` +
+        if (!you.nextOptions) return `<h1>${L("You're the Card Czar")}</h1><p class="prompt">${esc(g.blackCard)}</p><p>${L('Sit tight — everyone else is picking a card.')}</p>`;
+        if (you.nextPick != null) return `<h1>${L("You're the Card Czar")}</h1><p class="prompt">${esc(g.blackCard)}</p><p>${L("Next round's prompt is locked in ✓ — now wait for the cards.")}</p>`;
+        return `<h1>${L("You're the Card Czar")}</h1><p>${L("While everyone plays a card, choose next round's prompt:")}</p><div class="vote-list">` +
           you.nextOptions.map((/** @type {any} */ t, /** @type {any} */ i) => `<button class="vote-btn" data-send='{"nextBlack":${i}}'>${esc(t)}</button>`).join('') + '</div>';
       }
       if (you.submitted) return waiting('Card played');
-      return `<p class="round-tag">Card Czar: ${esc(g.czarNickname)}</p><h2 class="prompt">${esc(g.blackCard)}</h2><p>Pick a card:</p><div class="vote-list">` +
+      return `<p class="round-tag">${L('Card Czar:')} ${esc(g.czarNickname)}</p><h2 class="prompt">${esc(g.blackCard)}</h2><p>${L('Pick a card:')}</p><div class="vote-list">` +
         (you.hand || []).map((/** @type {any} */ text, /** @type {any} */ i) => `<button class="hand-btn" data-send='{"cardIndex":${i}}'>${esc(text)}</button>`).join('') + '</div>';
     case 'cah-czar':
       if (!you.isCzar) {
         // While the Czar judges: tap the room favourite (+bonus to its author; not your own card).
-        if (you.fav != null) return `<h1>Favourite locked in ❤</h1><p>${esc(g.czarNickname)} is judging…</p>`;
-        return `<h2 class="prompt">${esc(g.blackCard)}</h2><p>${esc(g.czarNickname)} is judging…</p><p>Tap your favourite: its author gets bonus points.</p><div class="vote-list">` +
+        if (you.fav != null) return `<h1>${L('Favourite locked in ❤')}</h1><p>${i18n.t(`${esc(g.czarNickname)} is judging…`, `${esc(g.czarNickname)} судит…`)}</p>`;
+        return `<h2 class="prompt">${esc(g.blackCard)}</h2><p>${i18n.t(`${esc(g.czarNickname)} is judging…`, `${esc(g.czarNickname)} судит…`)}</p><p>${L('Tap your favourite: its author gets bonus points.')}</p><div class="vote-list">` +
           g.submissions.map((/** @type {any} */ s) => (s.mine
             ? `<button class="vote-btn" disabled>${esc(s.text)}</button>`
             : `<button class="vote-btn" data-send='{"fav":${s.index}}'>❤ ${esc(s.text)}</button>`)).join('') + '</div>';
       }
-      return `<h2 class="prompt">${esc(g.blackCard)}</h2><p>Pick the winner:</p><div class="vote-list">` +
+      return `<h2 class="prompt">${esc(g.blackCard)}</h2><p>${L('Pick the winner:')}</p><div class="vote-list">` +
         g.submissions.map((/** @type {any} */ s) => `<button class="vote-btn" data-send='{"choice":${s.index}}'>${esc(s.text)}</button>`).join('') + '</div>';
     case 'cah-reveal':
-      return `<h1>Round winner</h1><p class="prompt">"${esc(g.winner.text)}" — ${esc(g.winner.nickname)}</p>` +
+      return `<h1>${L('Round winner')}</h1><p class="prompt">"${esc(g.winner.text)}" — ${esc(g.winner.nickname)}</p>` +
         ((g.favourites || []).length ? `<p>❤ Room favourite: ${g.favourites.map((/** @type {any} */ f) => `${esc(f.nickname)} “${esc(f.text)}”`).join(' · ')} (+${g.favPoints})</p>` : '');
     case 'fib-bluff': {
       if (you.submitted) return waiting('Lie submitted');
       const oops = you.collidedWithTruth
-        ? '<p class="error">That\'s the real answer! Write a convincing fake instead. (Finding it in the vote won\'t score this round.)</p>' : '';
-      return `<p class="round-tag">Round ${g.round} of ${g.totalRounds}</p><h2 class="prompt">${esc(g.prompt)}</h2>
-        <p>Make up a fake answer to fool everyone:</p>${oops}
-        <form class="text-form"><input name="text" maxlength="120" autocomplete="off" placeholder="Your convincing lie…" required>
-        <button type="submit">Send it</button></form>`;
+        ? `<p class="error">${L("That's the real answer! Write a convincing fake instead. (Finding it in the vote won't score this round.)")}</p>` : '';
+      return `<p class="round-tag">${i18n.t(`Round ${g.round} of ${g.totalRounds}`, `Раунд ${g.round} из ${g.totalRounds}`)}</p><h2 class="prompt">${esc(g.prompt)}</h2>
+        <p>${L('Make up a fake answer to fool everyone:')}</p>${oops}
+        <form class="text-form"><input name="text" maxlength="120" autocomplete="off" placeholder="${L('Your convincing lie…')}" required>
+        <button type="submit">${L('Send it')}</button></form>`;
     }
     case 'fib-choose':
       if (you.picked) {
-        return `<h1>Guess locked in ✓</h1><p>While you wait: 👍 the answers that made you laugh (+50 each to whoever wrote them, if it's a lie).</p><div class="vote-list">` +
+        return `<h1>${L('Guess locked in ✓')}</h1><p>${L("While you wait: 👍 the answers that made you laugh (+50 each to whoever wrote them, if it's a lie).")}</p><div class="vote-list">` +
           g.options.map((/** @type {any} */ o) => ((you.liked || []).includes(o.index)
             ? `<button class="vote-btn like-btn on" disabled>👍 ${esc(o.text)}</button>`
             : `<button class="vote-btn like-btn" data-send='{"like":${o.index}}'>${esc(o.text)}</button>`)).join('') + '</div>';
       }
-      return `<h2 class="prompt">${esc(g.prompt)}</h2><p>Which one is the truth?</p><div class="vote-list">` +
+      return `<h2 class="prompt">${esc(g.prompt)}</h2><p>${L('Which one is the truth?')}</p><div class="vote-list">` +
         g.options.map((/** @type {any} */ o) => `<button class="vote-btn" data-send='{"choice":${o.index}}'>${esc(o.text)}</button>`).join('') + '</div>';
     case 'fib-reveal':
-      return `<h1>${you.foundTruth ? 'You found it! ✓' : 'Fooled ✗'}</h1><p class="prompt">The truth: ${esc(g.answer)}</p>`;
+      return `<h1>${you.foundTruth ? L('You found it! ✓') : L('Fooled ✗')}</h1><p class="prompt">${L('The truth:')} ${esc(g.answer)}</p>`;
     default:
       return null;
   }
@@ -661,7 +685,7 @@ function send(/** @type {any} */ payload) {
   // transport would hold it and deliver it ahead of the rejoin, where it was turned down anyway.
   if (!seated || !socket.connected) {
     unlockSends();
-    banner.textContent = 'Not connected to the TV — tap again when it\'s back';
+    banner.textContent = L("Not connected to the TV — tap again when it's back");
     banner.hidden = false;
     return;
   }
@@ -687,7 +711,7 @@ function send(/** @type {any} */ payload) {
     }
     unlockSends();
     if (window.Rumpus && window.Rumpus.haptic) window.Rumpus.haptic([30, 80, 30]); // it didn't go: a buzz you can feel
-    banner.textContent = res && res.rejected ? 'The TV didn\'t take that — try again' : 'That didn\'t reach the TV — tap again';
+    banner.textContent = res && res.rejected ? L("The TV didn't take that — try again") : L("That didn't reach the TV — tap again");
     banner.hidden = false;
     setTimeout(() => { if (socket.connected) banner.hidden = true; }, 3000);
   });
@@ -709,7 +733,7 @@ function render() {
     sleepOk(); // the seat is over: let the screen sleep again
     store('rumpus.seat', null);
     setTimeout(() => socket.disconnect(), 200);
-    return showMessage('<h1>Room closed</h1><p>The host ended the room. <a href="/play">Join another</a></p>');
+    return showMessage(`<h1>${L('Room closed')}</h1><p>${L('The host ended the room.')} <a href="/play">${L('Join another')}</a></p>`);
   }
   if (!state || !me) return;
   const g = state.gameState || {};
@@ -722,7 +746,7 @@ function render() {
   }
 
   banner.hidden = state.hostConnected !== false;
-  if (state.hostConnected === false) banner.textContent = 'TV disconnected — waiting for it to come back…';
+  if (state.hostConnected === false) banner.textContent = L('TV disconnected — waiting for it to come back…');
 
   let html;
   const myId = me.playerId;
@@ -731,20 +755,20 @@ function render() {
     if (!lobbyMaker.hidden && lobbyMode === 'pick') renderLobbyAnimals(); // someone took an animal
     html = `<div class="lobby-card">
         <div class="waiting-art">${meAvatar('avatar huge bob')}</div>
-        <h1>You're in!</h1>
-        <p>${state.players.length < 2 ? 'Get a friend to scan the QR code on the TV.' : 'The host is picking a game on the TV.'}</p>
-        <p class="hint">${state.players.length} player${state.players.length === 1 ? '' : 's'} here</p>
+        <h1>${L("You're in!")}</h1>
+        <p>${state.players.length < 2 ? L('Get a friend to scan the QR code on the TV.') : L('The host is picking a game on the TV.')}</p>
+        <p class="hint">${i18n.count(state.players.length, { one: '1 игрок здесь', few: `${state.players.length} игрока здесь`, many: `${state.players.length} игроков здесь`, other: `${state.players.length} player${state.players.length === 1 ? '' : 's'} here` })}</p>
       </div>
       <div class="lobby-actions">
-        <button class="ghost-btn" data-lobby-maker>✏️ Change my look</button>
-        <button class="ghost-btn shy-btn" data-shy aria-pressed="${you.shy ? 'true' : 'false'}" title="Never the answer in votes about people, no notes or date picks">${you.shy ? '🙈 Left out ✓' : '🙈 Leave me out'}</button>
+        <button class="ghost-btn" data-lobby-maker>${L('✏️ Change my look')}</button>
+        <button class="ghost-btn shy-btn" data-shy aria-pressed="${you.shy ? 'true' : 'false'}" title="${L('Never the answer in votes about people, no notes or date picks')}">${you.shy ? L('🙈 Left out ✓') : L('🙈 Leave me out')}</button>
       </div>
-      ${you.shy ? '<p class="hint shy-note">You\'re left out of votes &amp; notes about people. Tap again to join in.</p>' : ''}
+      ${you.shy ? `<p class="hint shy-note">${L("You're left out of votes & notes about people. Tap again to join in.")}</p>` : ''}
       ${state.settings && state.settings.teams ? (() => {
         const mineTeam = (state.players.find((/** @type {any} */ p) => p.id === myId) || {}).team;
         const other = mineTeam === 'red' ? 'blue' : 'red';
-        return `<p class="team-badge team-${mineTeam}">You're on ${mineTeam === 'red' ? '🔴 RED' : '🔵 BLUE'}</p>
-          <button class="ghost-btn" data-team="${other}">Switch to ${other === 'red' ? '🔴 Red' : '🔵 Blue'}</button>`;
+        return `<p class="team-badge team-${mineTeam}">${L("You're on")} ${mineTeam === 'red' ? '🔴 ' + L('RED') : '🔵 ' + L('BLUE')}</p>
+          <button class="ghost-btn" data-team="${other}">${L('Switch to')} ${other === 'red' ? '🔴 ' + L('Red') : '🔵 ' + L('Blue')}</button>`;
       })() : ''}`;
   } else if (state.phase === 'gameover') {
     const list = /** @type {any[]} */ (g.standings || []);
@@ -752,11 +776,14 @@ function render() {
     const winners = top ? list.filter((s) => s.score === top.score) : [];
     const mine = list.findIndex((s) => s.nickname === you.nickname);
     const place = mine < 0 ? 0 : list[mine].place || mine + 1; // ties share the better placing
-    html = '<h1>Game over</h1>' +
-      (top ? `<p class="prompt">${winners.length > 1 ? `${winners.map((s) => esc(s.nickname)).join(' & ')} tie with ${top.score}!` : `${esc(top.nickname)} wins with ${top.score}!`}</p>` : '') +
-      `<p>You finished #${place}${place && list.filter((s) => (s.place || 0) === place).length > 1 ? ' (tied)' : ''} with <strong>${myScore()}</strong> points.</p>
-      ${you.rated ? '<p class="hint">Thanks — noted! 🙏</p>' : `<p class="hint">How was that game?</p><div class="rate-row"><button class="vote-btn" data-rate="1" aria-label="boring">😴</button><button class="vote-btn" data-rate="2" aria-label="good">🙂</button><button class="vote-btn" data-rate="3" aria-label="great">🤩</button></div>`}
-      <p>Watch the TV for the next game.</p>
+    const tied = place && list.filter((s) => (s.place || 0) === place).length > 1;
+    html = `<h1>${L('Game over')}</h1>` +
+      (top ? `<p class="prompt">${winners.length > 1
+        ? i18n.t(`${winners.map((s) => esc(s.nickname)).join(' & ')} tie with ${top.score}!`, `Ничья: ${winners.map((s) => esc(s.nickname)).join(' и ')} — по ${top.score}!`)
+        : i18n.t(`${esc(top.nickname)} wins with ${top.score}!`, `${esc(top.nickname)} побеждает с ${top.score}!`)}</p>` : '') +
+      `<p>${i18n.t(`You finished #${place}${tied ? ' (tied)' : ''} with`, `Ты на ${place} месте${tied ? ' (поровну)' : ''} с`)} <strong>${myScore()}</strong> ${L('points.')}</p>
+      ${you.rated ? `<p class="hint">${L('Thanks — noted! 🙏')}</p>` : `<p class="hint">${L('How was that game?')}</p><div class="rate-row"><button class="vote-btn" data-rate="1" aria-label="${L('boring')}">😴</button><button class="vote-btn" data-rate="2" aria-label="${L('good')}">🙂</button><button class="vote-btn" data-rate="3" aria-label="${L('great')}">🤩</button></div>`}
+      <p>${L('Watch the TV for the next game.')}</p>
       ${/** @type {any} */ (window).CABIN ? '' : `<p><a class="hl-link" href="/highlights?room=${esc(state.code)}" target="_blank">📸 Tonight's highlights &amp; hall of fame</a></p>`}`;
       // (Not in the browser build: the highlights live in the TV's own browser, so a phone saw an empty page.)
   } else if (games[g.gameId]) {
@@ -858,14 +885,14 @@ function renderStatus() {
   let spin = false;
   if (ph === 'lobby') {
     const n = state.players.length;
-    text = state.hostConnected === false ? 'TV is offline — waiting for it…' : n < 2 ? 'Waiting for more players to join…' : 'Waiting for the host to pick a game…';
+    text = state.hostConnected === false ? L('TV is offline — waiting for it…') : n < 2 ? L('Waiting for more players to join…') : L('Waiting for the host to pick a game…');
     spin = true;
-  } else if (ph === 'gameover') { text = state.night ? 'Next game of the lineup coming up…' : 'Game over — waiting for the host to pick the next game'; spin = true; }
-  else if (late && !myTurn) { text = 'Time\'s up — waiting for the TV…'; spin = true; }
-  else if (myTurn) text = '👉 Your turn';
-  else if (/intro|roles|title/.test(ph)) { text = 'Get ready — the game is starting'; spin = true; }
-  else if (/reveal|result|final|score|show/.test(ph)) text = '📺 Watch the TV';
-  else { text = 'Waiting for the others…'; spin = true; }
+  } else if (ph === 'gameover') { text = state.night ? L('Next game of the lineup coming up…') : L('Game over — waiting for the host to pick the next game'); spin = true; }
+  else if (late && !myTurn) { text = L('Time\'s up — waiting for the TV…'); spin = true; }
+  else if (myTurn) text = L('👉 Your turn');
+  else if (/intro|roles|title/.test(ph)) { text = L('Get ready — the game is starting'); spin = true; }
+  else if (/reveal|result|final|score|show/.test(ph)) text = L('📺 Watch the TV');
+  else { text = L('Waiting for the others…'); spin = true; }
   const html = (spin ? '<span class="spinner small" aria-hidden="true"></span>' : '') + esc(text);
   if (statusLine.innerHTML !== html) statusLine.innerHTML = html;
   statusLine.dataset.kind = myTurn ? 'turn' : 'wait';
@@ -879,10 +906,10 @@ function renderStatus() {
 const paceBar = /** @type {HTMLElement} */ (document.getElementById('pace-bar'));
 /** @type {Record<string, { label: string, done: string }>} */
 const PACE = {
-  skipq: { label: '🔄 Skip this question', done: 'Voted to skip' },
-  hurry: { label: '⏩ Hurry them up', done: 'Voted to hurry' },
-  wrap: { label: '⏭ End this round', done: 'Voted to end it' },
-  ready: { label: '▶ Next', done: 'Ready' },
+  skipq: { label: L('🔄 Skip this question'), done: L('Voted to skip') },
+  hurry: { label: L('⏩ Hurry them up'), done: L('Voted to hurry') },
+  wrap: { label: L('⏭ End this round'), done: L('Voted to end it') },
+  ready: { label: L('▶ Next'), done: L('Ready') },
 };
 function renderPace() {
   const pc = state && state.pace;

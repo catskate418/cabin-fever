@@ -26,3 +26,16 @@ Rumpus code is AGPL-3.0 (see LICENSE). Bundled content comes from:
 
 Because of the CC BY-NC-SA card content, this build is for personal, non-commercial use.
 Rebuild the pools with `python3 tools/build-content.py` (sources in `content-src/`).
+
+## Fonts and voices added for the Russian version
+
+* **Cabin Pixel** — a Cyrillic subset of DotGothic16 (Copyright 2020 The DotGothic16 Project
+  Authors, SIL OFL 1.1), renamed as the licence requires for a modified font. Body text in Russian
+  rooms; `public/fonts/OFL-CabinPixel.txt`. Press Start 2P (already here) carries Cyrillic too.
+* **Silero TTS v5 (Russian)** — narrator voice made on the server, CC BY-NC-SA 4.0
+  (https://github.com/snakers4/silero-models). Non-commercial use only. Details: `docs/russian-voice.md`.
+* **Russian content** — the Russian prompt banks (`content-src/ru/`, built into `games/data/ru/`) are
+  translations of this project's own English and French prompts, plus the public-domain sources listed
+  above (Open Trivia DB, OpenTriviaQA, The Trivia API, Cards Against Humanity) under the same licences
+  as the originals. The translations were drafted with a local offline model and then edited by hand;
+  each record keeps its source's `src` tag.

@@ -4,6 +4,8 @@
 
 (function () {
   const { esc } = window.Rumpus;
+  /** A UI string in the page's language (the dictionary holds the English text as its key). */
+  const L = (/** @type {string} */ t) => (window.Rumpus.i18n.tr(t) || t);
   const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const input = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
   /** @type {any} */
@@ -22,7 +24,8 @@
   async function loadRules() {
     const d = await api('/api/admin/rules');
     rules = d.rules;
-    $('timers').innerHTML = d.games.map((/** @type {{id: string, name: string}} */ g) => `<label>${esc(g.name)}
+    // Game names come from the server in English; the page shows them in its own language.
+    $('timers').innerHTML = d.games.map((/** @type {{id: string, name: string}} */ g) => `<label>${esc(window.Rumpus.i18n.game(g.id, g.name))}
       <select data-timer="${g.id}">${[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((n) => `<option value="${n}" ${(rules.timers[g.id] || 1) === n ? 'selected' : ''}>${n}×</option>`).join('')}</select></label>`).join('');
     input('spicy').value = String(Math.round(rules.spicyShare * 100));
     $('spicy-val').textContent = input('spicy').value + '%';
@@ -39,7 +42,7 @@
     const banned = /** @type {HTMLTextAreaElement} */ ($('banned')).value.split(',').map((w) => w.trim()).filter(Boolean);
     try {
       rules = (await api('/api/admin/rules', { timers, spicyShare: Number(input('spicy').value) / 100, banned })).rules;
-      $('rules-msg').textContent = 'Saved ✓ — applies to the next question.';
+      $('rules-msg').textContent = L('Saved ✓ — applies to the next question.');
     } catch (e) { $('rules-msg').textContent = String(e); }
   });
 
@@ -49,10 +52,10 @@
   async function loadItems(reset) {
     if (reset) { page = 0; $('items').replaceChildren(); }
     const d = await api(`/api/admin/content/${encodeURIComponent(pool())}?q=${encodeURIComponent(input('search').value)}&page=${page}`);
-    $('count').textContent = `${d.total} items`;
+    $('count').textContent = `${d.total} ${L('items')}`;
     $('items').insertAdjacentHTML('beforeend', d.items.map((/** @type {any} */ x) => `<li class="${x.disabled ? 'off' : ''}">
-      <span>${x.a ? '🌶 ' : ''}${esc(x.text)}${x.custom ? ' <b>(yours)</b>' : ''}</span>
-      ${x.custom ? `<button data-del="${x.id}">Delete</button>` : `<button data-off="${x.id}" data-now="${x.disabled ? 1 : 0}">${x.disabled ? 'Enable' : 'Disable'}</button>`}</li>`).join(''));
+      <span>${x.a ? '🌶 ' : ''}${esc(x.text)}${x.custom ? ` <b>${esc(L('(yours)'))}</b>` : ''}</span>
+      ${x.custom ? `<button data-del="${x.id}">${esc(L('Delete'))}</button>` : `<button data-off="${x.id}" data-now="${x.disabled ? 1 : 0}">${esc(x.disabled ? L('Enable') : L('Disable'))}</button>`}</li>`).join(''));
     $('more').hidden = (page + 1) * 50 >= d.total;
   }
   $('more').addEventListener('click', () => { page++; void loadItems(false); });
@@ -82,8 +85,11 @@
   });
   function renderForm() {
     const p = pool();
+    // The language the card is for: a Russian room only draws cards tagged Русский.
+    const lang = `<label class="more-select">${esc(L('Language'))} <select name="lang">
+      <option value="">${esc(L('English'))}</option><option value="fr">Français</option><option value="ru">Русский</option></select></label>`;
     /** @type {HTMLFormElement} */ ($('add-form')).innerHTML = (FORMS[p] || `<input name="text" placeholder="${p === 'cah-black' ? 'Prompt card with ____' : 'Prompt text'}" required>`) +
-      '<label class="toggle"><input type="checkbox" name="a"> 🌶 18+</label><button type="submit">Add</button>';
+      lang + '<label class="toggle"><input type="checkbox" name="a"> 🌶 18+</label><button type="submit">' + esc(L('Add')) + '</button>';
   }
   $('add-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -91,6 +97,7 @@
     /** @type {Record<string, any>} */
     const body = Object.fromEntries(f.entries());
     body.a = f.has('a');
+    if (!body.lang) delete body.lang; // English: no tag (the default for every existing card)
     if (pool() === 'trivia') body.wrong = [body.w1, body.w2, body.w3];
     try {
       await api(`/api/admin/content/${encodeURIComponent(pool())}`, body);

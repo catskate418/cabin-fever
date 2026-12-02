@@ -257,7 +257,10 @@ test('Fish Tales: lies matching the truth are bounced; truth 1000, each fooled 5
   by.Cat.submit({ text: ' truthy ' });
   await until(() => by.Cat.state.you.collidedWithTruth, 'collision flagged');
   by.Ann.submit({ text: 'Lie A' }); by.Ben.submit({ text: 'Lie B' }); by.Cat.submit({ text: 'Lie C' });
+  // Wait for every phone's own view: updates are coalesced (core/rooms.js broadcast), so Ann being on
+  // the vote screen says nothing about Cat's having arrived yet.
   await by.Ann.phase('fib-choose');
+  await until(() => [by.Ann, by.Ben, by.Cat].every((p) => p.state && p.state.phase === 'fib-choose' && p.state.gameState.options), 'every phone shows the vote');
   const opt = (p, t) => p.state.gameState.options.find((o) => o.text === t).index;
   assert.ok(!by.Ann.state.gameState.options.some((o) => o.text === 'Lie A'), 'own lie hidden');
   by.Cat.submit({ like: opt(by.Cat, 'Lie B') }); // must guess before liking

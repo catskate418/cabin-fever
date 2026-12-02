@@ -1,9 +1,8 @@
 # Two images from one file (todo 2.5):
 #   default (`full`): the server makes the narrator's natural voice natively (fp32 model + native
 #                     ONNX runtime) — ~1.4 GB image, ~1 GB memory while the voice is loaded
-#   `--target lite`:  no voice on the server; the TV's browser runs it from /tts (the small uint8
-#                     model, no native runtime) — for a small machine like a Raspberry Pi
-# Both download the voice once while building, so the running container stays fully offline.
+#   `--target lite`:  the TV runs English Kokoro from /tts (uint8, no native Kokoro runtime).
+# Both include Russian Piper on the server; build-time preparation only.
 
 # Kokoro-82M (Apache-2.0) + the browser runtime files.
 FROM node:20-slim AS fetch
@@ -19,12 +18,25 @@ RUN node tools/fetch-kokoro.js /tts --dtype fp32
 FROM fetch AS voice-lite
 RUN node tools/fetch-kokoro.js /tts --dtype uint8
 
-# Debian (not Alpine): the native ONNX runtime for the voice needs glibc.
-FROM node:20-slim AS base
+# The Russian narrator: Silero TTS v5 (Russian) + PyTorch CPU, prepared at build time and kept at an
+# absolute path, so the running container speaks offline with the venv as it was made.
+FROM node:20-bookworm-slim AS ru-voice
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv curl ca-certificates libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY tools/prepare-silero-ru.py tools/silero-ru.requirements.txt ./tools/
+COPY core/ru-voice-worker.py ./core/
+RUN python3 -I tools/prepare-silero-ru.py /opt/cabin-ru-voice
+
+# Debian (not Alpine): the native ONNX runtimes need glibc.
+FROM node:20-bookworm-slim AS base
 WORKDIR /app
 ENV NODE_ENV=production ONNXRUNTIME_NODE_INSTALL_CUDA=skip
 # Offline narrator voice for the TV (/api/tts); openssl makes the https certificate for tilt controls.
-RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng openssl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng openssl python3 libgomp1 && rm -rf /var/lib/apt/lists/*
+# The Russian narrator lives in /opt/cabin-ru-voice: its venv was made at this exact path, so it runs
+# as it is (core/ru-voice.js reads the model and that venv from RUMPUS_TTS_RU_DIR).
+COPY --from=ru-voice /opt/cabin-ru-voice /opt/cabin-ru-voice
+ENV RUMPUS_TTS_RU_DIR=/opt/cabin-ru-voice
 RUN mkdir -p /app/data /app/music && chown node:node /app/data /app/music
 COPY package.json package-lock.json* ./
 EXPOSE 3000
@@ -41,6 +53,7 @@ COPY core ./core
 COPY games ./games
 COPY public ./public
 COPY content ./content
+COPY tools/build-ru-content.py tools/ru-coverage.js ./tools/
 COPY --from=voice-lite /tts ./tts
 ENV RUMPUS_SERVER_VOICE=0
 USER node

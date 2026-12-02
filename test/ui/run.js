@@ -134,6 +134,28 @@ const allPages = t.pages;
     await tv.waitForSelector('.settings-more', { state: 'hidden' });
   });
 
+  await check('Русский: the same language setting translates the TV, keeps nicknames, and goes back', async () => {
+    await tv.click('[data-act="more"]');
+    await tv.waitForSelector('.settings-more:not([hidden])');
+    await tv.selectOption('#set-lang', 'ru');
+    await tv.waitForFunction(() => document.documentElement.lang === 'ru' && /Выбери игру/.test(document.getElementById('phase-view').textContent));
+    // The Cyrillic font is the one the page actually renders with.
+    const font = await tv.evaluate(() => getComputedStyle(document.body).fontFamily);
+    assert.match(font, /Cabin Pixel/, `Russian body text uses the Cyrillic pixel font (${font})`);
+    // A player's nickname is their text: "Ready" must still read "Ready" in a Russian room.
+    const names = await tv.evaluate(() => [...document.querySelectorAll('.lobby-crew figure')].map((f) => f.textContent.trim()));
+    assert.ok(names.some((n) => n.includes('Ready')), `nicknames are not translated (${JSON.stringify(names)})`);
+    // A game's name and rules are Russian on the shelf and the intro card.
+    await tv.focus('.game-pick[data-game-id="quiplash"]');
+    await tv.waitForFunction(() => /Шутки у костра/.test((document.getElementById('game-detail') || { textContent: '' }).textContent || ''));
+    await tv.selectOption('#set-lang', 'fr');
+    await tv.waitForFunction(() => document.documentElement.lang === 'fr' && /Choisis un jeu/.test(document.getElementById('phase-view').textContent));
+    await tv.selectOption('#set-lang', 'en');
+    await tv.waitForFunction(() => document.documentElement.lang === 'en' && /Choose a game/.test(document.getElementById('phase-view').textContent));
+    await tv.keyboard.press('Escape');
+    await tv.waitForSelector('.settings-more', { state: 'hidden' });
+  });
+
   await check('the menu cards say what a game is when picked: the description line follows the focus', async () => {
     await tv.focus('.game-pick[data-game-id="trivia"]');
     await tv.waitForFunction(() => /Lakeside Quiz/.test((document.getElementById('game-detail') || { textContent: '' }).textContent || ''));

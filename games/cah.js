@@ -65,7 +65,7 @@ class CAHGame extends BaseGame {
 
   /** @param {number} n @returns {string[]} */
   drawWhite(n) {
-    const got = library.draw('cah-white', n, { spicy: this.spicy() }).map((c) => c.text || '').filter(Boolean);
+    const got = library.draw('cah-white', n, { spicy: this.spicy(), lang: this.lang() }).map((c) => c.text || '').filter(Boolean);
     while (got.length < n) {
       if (this.whiteDeck.length === 0) this.whiteDeck = this.rng.shuffleIn(WHITE.slice());
       const card = this.whiteDeck.pop();
@@ -75,7 +75,7 @@ class CAHGame extends BaseGame {
   }
 
   drawBlack() {
-    const c = library.drawOne('cah-black', { spicy: this.spicy() });
+    const c = library.drawOne('cah-black', { spicy: this.spicy(), lang: this.lang() });
     if (c) return c.text;
     if (this.blackDeck.length === 0) this.blackDeck = this.rng.shuffleIn(BLACK.slice());
     return this.blackDeck.pop();

@@ -2,7 +2,7 @@ services:
   rumpus:
     build:
       context: .
-      # target: lite   # small machine (Raspberry Pi): no server voice, the TV's browser speaks instead
+      # target: lite   # no native English Kokoro; the Russian narrator (Silero) still runs on the server
     image: rumpus:local
     container_name: rumpus
     restart: unless-stopped
@@ -14,7 +14,11 @@ services:
       RUMPUS_HTTPS_PORT: "8443"        # secure twin for phone tilt controls (self-signed cert in ./data/certs)
       MAX_PLAYERS: "12"
       RUMPUS_SPICY_DEFAULT: "true"   # 18+ prompts on by default (toggle on the TV)
-      # PUBLIC_URL: "http://192.168.0.10:8012"   # force the join address if needed
+      # With Docker Desktop the container sees the real LAN address. With Colima it only sees the
+      # VM's own network (192.168.5.x), so the TV's QR code would point nowhere: set this when
+      # running under Colima — PUBLIC_URL=http://<your-ip>:8012 docker compose up -d
+      # (running without Docker — ./scripts/local.sh start — needs nothing: the server sees the LAN.)
+      PUBLIC_URL: "${PUBLIC_URL:-}"
     volumes:
       - ./content:/app/content:ro,Z   # your own extra prompts (see content/README.md)
       - ./music:/app/music:ro,Z       # optional: your own mp3s replace the chiptunes

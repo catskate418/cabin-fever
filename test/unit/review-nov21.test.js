@@ -89,6 +89,7 @@ function bootPhone(/** @type {any} */ saved, /** @type {string} */ link) {
   const shown = [];
   const emitted = [];
   const context = vm.createContext({
+    L: (/** @type {string} */ t) => t, i18n: { t: (/** @type {string} */ en) => en, count: (/** @type {number} */ n, /** @type {any} */ f) => f.other || f.one },
     codeInput: { value: link }, store: (/** @type {string} */ k, /** @type {any} */ v) => (v === undefined ? saved : (saved = v)),
     showMessage: (/** @type {string} */ html) => shown.push(/seat back/.test(html) ? 'spinner' : 'message'),
     showJoin: () => shown.push('join'), requeue: () => {}, setConn: () => {},

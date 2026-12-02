@@ -43,20 +43,41 @@ const WOW_PTS = 25;
 
 /** @typedef {{ id: string, q: string, answers: (number | string)[][], a?: boolean, src?: string }} DeepItem */
 /** @type {DeepItem[]} used when the built pool is missing (tests, a broken install) */
+const RU_BUILTIN = [
+  { id: 'ru-dd-b1', q: 'Назови фрукт', answers: [[0, 'яблоко'], [0, 'банан'], [1, 'манго'], [2, 'папайя'], [3, 'личи'], [4, 'дуриан'], [4, 'рамбутан']] },
+  { id: 'ru-dd-b2', q: 'Назови птицу', answers: [[0, 'орёл'], [0, 'воробей'], [1, 'пингвин'], [2, 'гагара'], [3, 'тупик'], [4, 'гоацин'], [4, 'китоглав']] },
+];
 const BUILTIN = [
   { id: 'dd-b1', q: 'Name a fruit', answers: [[0, 'apple'], [0, 'banana'], [1, 'mango'], [2, 'papaya'], [3, 'lychee'], [4, 'durian'], [4, 'rambutan']] },
   { id: 'dd-b2', q: 'Name a bird', answers: [[0, 'eagle'], [0, 'robin'], [1, 'penguin'], [2, 'loon'], [3, 'puffin'], [4, 'hoatzin'], [4, 'shoebill']] },
 ];
 
 /** An answer as a match key: lower case, no accents or punctuation, no "the/a/an", each word singular.
+ * Russian answers are kept (Cyrillic is a letter too — a `[^a-z0-9]` filter turned every Russian word
+ * into an empty key, so every Russian answer matched everything), ё folds to е, and the common
+ * Russian noun endings are trimmed so "яблоко"/"яблока" and "груши"/"груша" meet.
  * @param {string} s */
 function keyOf(s) {
-  const words = String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/&/g, ' and ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
-  while (words.length > 1 && ['the', 'a', 'an', 'some'].includes(words[0])) words.shift();
-  return words.map((w) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
-    : w.length > 4 && /(ches|shes|xes|sses|oes)$/.test(w) ? w.slice(0, -2)
-      : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us') ? w.slice(0, -1) : w)).join('');
+  const words = String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/&/g, ' and ').replace(/\([^)]*\)/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  while (words.length > 1 && ['the', 'a', 'an', 'some', 'это', 'этот', 'эта', 'какой-то', 'какая-то'].includes(words[0])) words.shift();
+  return words.map((w) => {
+    // English: plural → singular.
+    if (/^[a-z]+$/.test(w)) {
+      return w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
+        : w.length > 4 && /(ches|shes|xes|sses|oes)$/.test(w) ? w.slice(0, -2)
+          : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us') ? w.slice(0, -1) : w;
+    }
+    // Russian: strip a case ending so яблоко/яблока/яблоком and груша/груши/грушей meet. Only for words
+    // long enough to keep a stem (4-letter words stay as they are: киви must not become кив).
+    if (w.length > 4) {
+      const stem = w.replace(/(ами|ями|ах|ях|ам|ям|ом|ем|ов|ев|ой|ей|ый|ий|ая|ое|ые|ыми|ими|ы|и|а|я|у|ю|е|о|ь)$/, '');
+      if (stem.length >= 3) return stem;
+    }
+    return w;
+  }).join('');
 }
 
 /** Edit distance with a cap (stops early past it). @param {string} a @param {string} b @param {number} cap */
@@ -141,8 +162,9 @@ class DeepEndGame extends BaseGame {
   nextRound() {
     if (this.round >= this.totalRounds) return this.gameOver();
     this.round += 1;
-    const drawn = /** @type {DeepItem | null} */ (/** @type {unknown} */ (library.drawOne('deepend', { spicy: this.spicy() })));
-    this.item = drawn && Array.isArray(drawn.answers) && drawn.answers.length ? drawn : BUILTIN[(this.round - 1) % BUILTIN.length];
+    const drawn = /** @type {DeepItem | null} */ (/** @type {unknown} */ (library.drawOne('deepend', { spicy: this.spicy(), lang: this.lang() })));
+    const fallback = this.lang() === 'ru' ? RU_BUILTIN : BUILTIN;
+    this.item = drawn && Array.isArray(drawn.answers) && drawn.answers.length ? drawn : fallback[(this.round - 1) % fallback.length];
     this.chart = chartOf(this.item);
     this.answers = new Map();
     this.judging = new Map();
@@ -300,11 +322,14 @@ class DeepEndGame extends BaseGame {
   hostView() {
     const c = this.common();
     const waiting = (/** @type {(id: string) => boolean} */ done) => this.playerIds().filter((id) => !done(id)).map((id) => this.nick(id));
-    if (this.phase === 'dd-answer') return { ...c, judgeWarm: true, answeredCount: this.answers.size, totalPlayers: this.room.players.size, waitingOn: waiting((id) => this.answers.has(id)) };
+    // The TV's answer judge is an English meaning model: a Russian room doesn't use it (the room's own
+    // vote decides off-chart answers, the game's existing fallback).
+    const judgeOn = this.lang() !== 'ru';
+    if (this.phase === 'dd-answer') return { ...c, judgeWarm: judgeOn, answeredCount: this.answers.size, totalPlayers: this.room.players.size, waitingOn: waiting((id) => this.answers.has(id)) };
     if (this.phase === 'dd-judge') {
       // Off-chart answers someone other than their author can judge go to the TV's judge (once).
       const items = this.offChart.filter((o) => this.playerIds().some((id) => !o.by.includes(id))).map((o) => ({ key: o.key, text: o.text }));
-      return { ...c, judgeWarm: true, askJudge: this.askId && items.length ? { id: this.askId, q: c.prompt, items } : null,
+      return { ...c, judgeWarm: judgeOn, askJudge: judgeOn && this.askId && items.length ? { id: this.askId, q: c.prompt, items } : null,
         judging: this.offChart.map((o) => ({ key: o.key, text: o.text, robot: this.robot.get(o.key) || null })), waitingOn: waiting((id) => this.judgedAll(id)),
         judgedCount: this.playerIds().filter((id) => this.judgedAll(id)).length, totalPlayers: this.room.players.size };
     }

@@ -29,6 +29,9 @@ function randInt(n) { return replayRng ? Math.floor(replayRng.next() * n) : cryp
 function rand() { return replayRng ? replayRng.next() : Math.random(); }
 
 const POOL_DIR = path.join(__dirname, 'data', 'pools');
+/** The Russian layer (tools/build-ru-content.py): one file per pool, records already localized with
+ * ids `ru:<source id>`. Kept apart from the source pools so EN/FR and their stats stay untouched. */
+const RU_DIR = path.join(__dirname, 'data', 'ru');
 const CONTENT_DIR = process.env.RUMPUS_CONTENT_DIR || path.join(__dirname, '..', 'content');
 const DATA_DIR = process.env.RUMPUS_DATA_DIR || path.join(__dirname, '..', 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
@@ -145,6 +148,15 @@ function load(name) {
     const e = /** @type {Error} */ (err);
     console.warn(`[library] pool ${name} missing: ${e.message}`);
   }
+  // The Russian layer (games/data/ru/<name>.json): appended, so a Russian room draws its own pack and
+  // an English or French one never does (the items are tagged lang 'ru').
+  try {
+    const ru = JSON.parse(fs.readFileSync(path.join(RU_DIR, `${name}.json`), 'utf8'));
+    if (Array.isArray(ru) && ru.length) items = items.concat(ru);
+  } catch (err) {
+    const e = /** @type {NodeJS.ErrnoException} */ (err);
+    if (e.code !== 'ENOENT') console.warn(`[library] ru/${name}.json: ${e.message}`);
+  }
   try {
     const extra = JSON.parse(fs.readFileSync(path.join(CONTENT_DIR, `${name}.json`), 'utf8'));
     if (Array.isArray(extra) && extra.length) {
@@ -208,24 +220,33 @@ function pickFrom(name, candidates, exclude) {
 /**
  * Draw `n` distinct, not-recently-used items from pool `name`.
  * opts.spicy: include 18+ items (~30% of picks). opts.filter: extra predicate.
- * opts.lang: 'fr' draws the French pack when the pool has enough French items.
+ * opts.lang: 'fr' draws the French pack when the pool has enough French items; 'ru' draws the
+ * Russian layer only (never a silent English fallback: a Russian room that can't fill its draw
+ * gets nothing, and the game tells the host — see `shortage`).
  * @param {string} name @param {number} [n]
  * @param {{ spicy?: boolean, filter?: (x: PoolItem) => boolean, lang?: string }} [opts]
  */
 function draw(name, n = 1, opts = {}) {
   const pool = load(name);
-  // Language: French rooms draw the French pack where a pool has one (≥ n items), else English.
   const lang = opts.lang || 'en';
   const userFilt = opts.filter || (() => true);
-  const hasLang = lang !== 'en' && pool.all.filter((/** @type {PoolItem} */ x) => x.lang === lang && userFilt(x)).length >= n;
-  const filt = (/** @type {PoolItem} */ x) => userFilt(x) && ((x.lang || 'en') === (hasLang ? lang : 'en'));
-  const ok = (/** @type {PoolItem} */ x) => filt(x) && !retired(name, x.id) && !house.isDisabled(name, x.id) && !house.isBanned(x);
+  // Language: French rooms draw the French pack where a pool has one (≥ n items), else English.
+  // Russian rooms draw Russian only: the whole point is that no English card slips in.
+  const russian = lang === 'ru';
+  const hasLang = lang !== 'en' && !russian && pool.all.filter((/** @type {PoolItem} */ x) => x.lang === lang && userFilt(x)).length >= n;
+  const want = russian ? 'ru' : hasLang ? lang : 'en';
+  const filt = (/** @type {PoolItem} */ x) => userFilt(x) && (x.lang || 'en') === want;
+  // A Russian row's id is 'ru:<source id>': a prompt switched off (or retired) in the editor applies
+  // to its translation too.
+  const srcId = (/** @type {PoolItem} */ x) => String(x.id).startsWith('ru:') ? String(x.id).slice(3) : x.id;
+  const off = (/** @type {PoolItem} */ x) => house.isDisabled(name, x.id) || (srcId(x) !== x.id && house.isDisabled(name, srcId(x)));
+  const ok = (/** @type {PoolItem} */ x) => filt(x) && !retired(name, srcId(x)) && !off(x) && !house.isBanned(x);
   let fam = pool.family.filter(ok);
   let adult = opts.spicy ? pool.adult.filter(ok) : [];
   // Never let retirement empty a pool: bring retired items back if too few remain — but not what the
   // host switched off or banned in /admin (the old fallback brought those back too), unless even that
   // leaves too few (then switched-off, and only last of all banned, ones).
-  for (const keep of [(/** @type {PoolItem} */ x) => !house.isDisabled(name, x.id) && !house.isBanned(x), (/** @type {PoolItem} */ x) => !house.isBanned(x), () => true]) {
+  for (const keep of [(/** @type {PoolItem} */ x) => !off(x) && !house.isBanned(x), (/** @type {PoolItem} */ x) => !house.isBanned(x), () => true]) {
     if (fam.length + adult.length >= n) break;
     fam = pool.family.filter((x) => filt(x) && keep(x)); adult = opts.spicy ? pool.adult.filter((x) => filt(x) && keep(x)) : [];
   }
@@ -257,6 +278,39 @@ function drawOne(name, opts) {
   return draw(name, 1, opts)[0] || null;
 }
 
+/** How many items a draw of `n` from `name` could actually use in this room's language (retired,
+ * switched-off and banned items included: they come back when a pool runs short).
+ * @param {string} name @param {{ spicy?: boolean, filter?: (x: PoolItem) => boolean, lang?: string }} [opts] */
+function available(name, opts = {}) {
+  const pool = load(name);
+  const lang = opts.lang || 'en';
+  const userFilt = opts.filter || (() => true);
+  const want = lang === 'ru' ? 'ru' : lang !== 'en' && pool.all.filter((x) => x.lang === lang && userFilt(x)).length >= 1 ? lang : 'en';
+  const list = pool.all.filter((x) => userFilt(x) && (x.lang || 'en') === want);
+  const fam = list.filter((x) => !x.a).length;
+  return opts.spicy === false ? fam : list.length;
+}
+
+/**
+ * Is there enough content for a draw of `n` in this room's language? A Russian room with too few
+ * Russian cards must say so before the game starts instead of dealing English ones.
+ * @param {string} name @param {number} n @param {{ spicy?: boolean, filter?: (x: PoolItem) => boolean, lang?: string }} [opts]
+ * @returns {{ ok: boolean, have: number, want: number, lang: string }}
+ */
+function shortage(name, n, opts = {}) {
+  const lang = opts.lang || 'en';
+  const have = available(name, opts);
+  return { ok: have >= n, have, want: n, lang };
+}
+
+/** The language a pool will actually deal in a room of `lang`: 'ru' when the Russian layer covers
+ * it, else the source language ('en'). The TV's game list uses it to mark a game "EN". */
+/** @param {string} name @param {string} lang */
+function contentLang(name, lang) {
+  if (lang !== 'ru') return 'en';
+  return available(name, { lang: 'ru', spicy: true }) > 0 ? 'ru' : 'en';
+}
+
 function stats() {
   /** @type {Record<string, { total: number, adult: number, seen: number }>} */
   const out = {};
@@ -275,4 +329,4 @@ function replayReset() {
   replayRng = makeRng((REPLAY_SEED ^ 0x5bd1e995) >>> 0);
 }
 
-module.exports = { draw, drawOne, load, stats, recordSkip, recordAnswers, retired, flush, replayReset, REPLAY };
+module.exports = { draw, drawOne, load, stats, recordSkip, recordAnswers, retired, flush, replayReset, REPLAY, available, shortage, contentLang, RU_DIR };

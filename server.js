@@ -174,12 +174,31 @@ const TTS_DIR = process.env.RUMPUS_TTS_DIR || [path.join(__dirname, 'tts'), path
 // TV's browser); otherwise the TV runs the model from /tts. See core/voice.js.
 const voice = require('./core/voice');
 voice.start(TTS_DIR);
+const ruVoice = require('./core/ru-voice');
+ruVoice.start();
 app.get('/api/voice', (req, res) => {
   const available = fs.existsSync(path.join(TTS_DIR, 'model', 'config.json'));
-  res.json({ available, dtype: available ? voice.dtypeOf(TTS_DIR) : null, server: ['ready', 'loading'].includes(voice.status()) });
+  res.set('Cache-Control', 'no-store').json({
+    available, dtype: available ? voice.dtypeOf(TTS_DIR) : null, server: ['ready', 'loading'].includes(voice.status()),
+    // The Russian narrator (local Silero): can this server speak, and with which voices?
+    ru: ruVoice.available(), ruVoices: ruVoice.available() ? ruVoice.voices() : [], ruVoiceLabels: ruVoice.labels(),
+  });
+});
+// Only the TV sends the finished public Russian subtitle. Keep text out of URLs and caches.
+app.post('/api/voice/ru', express.json({ limit: '8kb' }), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const text = req.body?.text;
+  if (typeof text !== 'string' || !text.trim() || text.length > 1200 || text.includes('\0')) { res.sendStatus(400); return; }
+  const ac = new AbortController();
+  res.once('close', () => ac.abort());
+  const wav = await ruVoice.speak(text, String(req.body?.speaker || ''), () => ac.signal.aborted);
+  if (ac.signal.aborted) return;
+  if (!wav) { res.status(503).json({ error: 'Русская озвучка на сервере недоступна.' }); return; }
+  res.type('audio/wav').send(wav);
 });
 // One part of a narrator line (a sentence or clause) as WAV.
 app.get('/api/voice/say', (/** @type {any} */ req, /** @type {any} */ res) => {
+  if (req.query.lang === 'ru') { res.set('Allow', 'POST').status(400).send('Use POST /api/voice/ru'); return; }
   const text = String(req.query.t || '').replace(/[^\p{L}\p{N}\p{P}\p{Zs}]/gu, '').trim().slice(0, 300);
   if (!text) { res.status(400).end(); return; }
   let gone = false;

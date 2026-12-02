@@ -28,6 +28,39 @@ const HOST_GRACE_MS = parseInt(process.env.HOST_GRACE_MS || '1800000', 10);
 const DEBUG = process.env.RUMPUS_DEBUG === '1';
 const dlog = (/** @type {unknown[]} */ ...a) => { if (DEBUG) console.log('[debug]', new Date().toISOString().slice(11, 23), ...a); };
 const AVATAR_COUNT = 17; // must match public/sprites.js
+/** Room languages (room.settings.lang). `ru` is the game's language code; `ru-RU` is only for speech. */
+const LANGS = ['en', 'fr', 'ru'];
+/** @param {unknown} v @returns {'en' | 'fr' | 'ru'} a supported language, English for anything else */
+const cleanLang = (v) => (v === 'fr' || v === 'ru' ? v : 'en');
+/** The language a new room starts in (RUMPUS_LANG=ru/fr, else English: existing installs keep English). */
+const DEFAULT_LANG = cleanLang(process.env.RUMPUS_LANG);
+
+// Messages the server itself shows on a phone or the TV (join refusals, queue notices). Keyed like the
+// UI dictionary; {name}/{max}/{game} are data, never HTML.
+/** @type {Record<string, Record<'en' | 'fr' | 'ru', string>>} */
+const SERVER_TEXT = {
+  noRoom: { en: 'No room with that code.', fr: 'Aucune partie avec ce code.', ru: 'Комнаты с таким кодом нет.' },
+  pickNick: { en: 'Pick a nickname.', fr: 'Choisis un surnom.', ru: 'Введи ник.' },
+  taken: { en: 'That nickname is taken.', fr: 'Ce surnom est déjà pris.', ru: 'Этот ник уже занят.' },
+  inGame: {
+    en: '{name} is in a game right now — reopen it on that phone, or wait for the game to end.',
+    fr: '{name} est en pleine partie — rouvre-la sur ce téléphone, ou attends la fin.',
+    ru: '{name} сейчас в игре — открой её на том телефоне или дождись конца игры.',
+  },
+  full: { en: 'Room is full ({max} players max).', fr: 'La partie est pleine ({max} joueurs max).', ru: 'Комната заполнена (максимум {max} игроков).' },
+  queued: {
+    en: "You're next! {game} is on right now — you'll join as soon as it ends. Keep this page open.",
+    fr: "C'est bientôt toi ! {game} est en cours — tu entres dès qu'elle finit. Garde cette page ouverte.",
+    ru: 'Ты следующий! Сейчас идёт «{game}» — войдёшь, как только она закончится. Не закрывай страницу.',
+  },
+};
+/** A server message in the room's language. @param {Room} room @param {keyof typeof SERVER_TEXT} key @param {Record<string, string | number>} [params] */
+function roomText(room, key, params) {
+  const lang = cleanLang(room && room.settings && room.settings.lang);
+  let s = SERVER_TEXT[key][lang] || SERVER_TEXT[key].en;
+  if (params) for (const [k, v] of Object.entries(params)) s = s.split('{' + k + '}').join(String(v));
+  return s;
+}
 
 // Order here = order on the TV's game picker. (Static requires so the browser build can bundle them.)
 /** @type {Record<string, any>} game classes by id (BaseGame subclasses and two legacy games) */
@@ -39,7 +72,14 @@ for (const G of [
   require('../games/storm'), require('../games/crush'), require('../games/cah'), require('../games/deepend'),
 ]) GAMES[G.meta.id] = G;
 // Each game with its own length / timer choices (the TV menu's description box shows them).
-const GAME_LIST = Object.values(GAMES).map((G) => ({ ...G.meta, play: playOptions(G.meta.id) }));
+// `banks` lists the content pools a game deals from (empty: its own text only), so the TV can mark
+// a game that has no Russian pack yet and the server can refuse to start it with too few cards.
+const GAME_BANKS = /** @type {Record<string, string[]>} */ ({
+  quiplash: ['punchline'], fibbage: ['fibbage'], trivia: ['trivia'], closest: ['closest'], majority: ['majority'],
+  mostlikely: ['mostlikely'], imposter: ['imposter'], twotruths: ['confessions'], telephone: ['telephone'],
+  cah: ['cah-black', 'cah-white'], crush: ['crush-openers', 'crush-replies'], deepend: ['deepend'],
+});
+const GAME_LIST = Object.values(GAMES).map((G) => ({ ...G.meta, play: playOptions(G.meta.id), banks: GAME_BANKS[G.meta.id] || [] }));
 
 // ---------------------------------------------------------------------------
 // Rooms (in-memory, ephemeral)
@@ -134,7 +174,12 @@ function restoreRooms() {
     /** @type {Room} */
     const room = {
       code: s.code, hostToken: s.hostToken, hostSocket: null, players: new Map(), game: null, closed: false,
-      settings: { rounds: null, timerScale: 1, spicy: true, teams: false, lang: 'en', ...(s.settings || {}), perGame: s.settings && s.settings.perGame && typeof s.settings.perGame === 'object' ? s.settings.perGame : {} },
+      settings: {
+        rounds: null, timerScale: 1, spicy: true, teams: false, ...(s.settings || {}),
+        // A saved room keeps its language, but only a supported one (an old or hand-edited file can't switch us).
+        lang: cleanLang(s.settings && s.settings.lang),
+        perGame: s.settings && s.settings.perGame && typeof s.settings.perGame === 'object' ? s.settings.perGame : {},
+      },
       pace: { key: null, ready: new Set(), hurry: new Set(), skipq: new Set(), wrap: new Set() },
       highlights: Array.isArray(s.highlights) ? s.highlights : [],
       interrupted: typeof s.interrupted === 'string' ? s.interrupted : null,
@@ -200,6 +245,15 @@ const token = () => crypto.randomBytes(16).toString('hex');
 const cleanDevice = (d) => (typeof d === 'string' && /^[\w-]{8,64}$/.test(d) ? d : null);
 /** The seat this phone already has in the room, if any. @param {Room} room @param {string | null} device */
 const seatOf = (room, device) => (device ? [...room.players.values()].find((p) => p.device === device) || null : null);
+
+/** A phone's join was refused: a code the phone translates (with its own dictionary), the English line
+ * for any older page, and the data the line needs. @param {any} socket @param {Room | null} room
+ * @param {keyof typeof SERVER_TEXT | null} code @param {Record<string, string | number>} params
+ * @param {{ taken?: boolean }} [extra] */
+function joinError(socket, room, code, params, extra) {
+  const reason = code && room ? roomText(room, code, params) : code ? SERVER_TEXT[code].en : 'Could not join.';
+  socket.emit('player:joinError', { code, params: params || {}, reason, ...(extra || {}) });
+}
 
 /** @param {Room} room */
 function roomPhase(room) {
@@ -373,7 +427,9 @@ function baseState(room) {
     code: room.code,
     phase: roomPhase(room),
     players: playersSummary(room),
-    availableGames: GAME_LIST,
+    // What language each game's cards will really be in (a Russian room marks a game "EN" until its
+    // Russian pack is there). Computed once per room and language: it walks every pool.
+    availableGames: gamesFor(room),
     settings: room.settings,
     hostConnected: !!(room.hostSocket && room.hostSocket.connected),
     maxPlayers: MAX_PLAYERS,
@@ -381,6 +437,21 @@ function baseState(room) {
     teamScores: teamScores(room),
     night: nightSummary(room),
   };
+}
+
+/** The game list with the content language each game will deal in this room. @param {Room} room */
+function gamesFor(room) {
+  const lang = cleanLang(room.settings && room.settings.lang);
+  const key = `${lang}|${room.settings && room.settings.spicy !== false}|${process.env.RUMPUS_CONTENT_MODE || ''}`;
+  if (room.gameListKey === key && room.gameList) return room.gameList;
+  room.gameListKey = key;
+  room.gameList = GAME_LIST.map((g) => {
+    if (!g.banks || !g.banks.length) return { ...g, contentLang: 'own' };
+    // A game deals in the room's language only if every bank it draws from has that pack.
+    const contentLang = lang !== 'ru' ? 'en' : g.banks.every((/** @type {string} */ b) => library.contentLang(b, 'ru') === 'ru') ? 'ru' : 'en';
+    return { ...g, contentLang };
+  });
+  return room.gameList;
 }
 
 /** What the TV gets. @param {Room} room @param {ReturnType<typeof baseState>} [base] */
@@ -432,8 +503,38 @@ function makeGame(room, GameClass) {
   room.game = game;
   return game;
 }
+/**
+ * What a game needs from the room's language before it can start: the most cards it deals in one
+ * draw (Quips deals one per player; Trivia one; Crush four openers and three replies). A Russian
+ * room with too few Russian cards gets a clear message on the TV instead of English ones.
+ * @param {Room} room @param {any} GameClass
+ * @returns {{ ok: boolean, pool: string, have: number, want: number }[]} the short banks (empty: fine)
+ */
+function banksShort(room, GameClass) {
+  const lang = cleanLang(room.settings && room.settings.lang);
+  if (lang !== 'ru') return [];
+  const id = GameClass.meta.id;
+  const players = Math.max(1, room.players.size);
+  /** @type {Record<string, number>} */
+  const need = { punchline: players, 'crush-openers': 4, 'crush-replies': 3, 'cah-white': Math.max(3, players - 1) };
+  const banks = /** @type {string[]} */ (GAME_BANKS[id] || []);
+  const out = [];
+  for (const pool of banks) {
+    const n = need[pool] || 1;
+    const s = library.shortage(pool, n, { lang: 'ru', spicy: room.settings.spicy !== false });
+    if (!s.ok) out.push({ ok: false, pool, have: s.have, want: s.want });
+  }
+  return out;
+}
+
 /** @param {Room} room @param {any} GameClass */
 function startGame(room, GameClass) {
+  const short = banksShort(room, GameClass);
+  if (short.length) {
+    // Too few Russian cards for this game: say so, don't deal English ones.
+    if (room.hostSocket && room.hostSocket.connected) room.hostSocket.emit('room:event', { type: 'noContent', game: GameClass.meta.id, banks: short });
+    return;
+  }
   if (room.game) room.game.destroy();
   for (const p of room.players.values()) p.score = 0;
   room.rated = new Set();
@@ -667,8 +768,7 @@ function removePlayer(room, playerId) {
 }
 
 /** @param {Room} room @param {import('socket.io').Socket} socket */
-function attachHost(room, socket) {
-  if (room.hostSocket && room.hostSocket !== socket && room.hostSocket.connected) {
+function attachHost(room, socket) {  if (room.hostSocket && room.hostSocket !== socket && room.hostSocket.connected) {
     room.hostSocket.data.room = null; // old tab loses control quietly
     room.hostSocket.emit('host:replaced');
   }
@@ -772,7 +872,7 @@ function connection(socket) {
       players: new Map(),
       game: null,
       closed: false,
-      settings: { rounds: null, timerScale: 1, spicy: process.env.RUMPUS_SPICY_DEFAULT !== 'false', teams: false, lang: process.env.RUMPUS_LANG === 'fr' ? 'fr' : 'en', perGame: {} },
+      settings: { rounds: null, timerScale: 1, spicy: process.env.RUMPUS_SPICY_DEFAULT !== 'false', teams: false, lang: DEFAULT_LANG, perGame: {} },
       pace: { key: null, ready: new Set(), hurry: new Set(), skipq: new Set(), wrap: new Set() },
     };
     rooms.set(code, room);
@@ -823,7 +923,7 @@ function connection(socket) {
     const scale = Number(msg.timerScale);
     if (TIMER_SCALES.includes(scale)) room.settings.timerScale = scale;
     if (typeof msg.spicy === 'boolean') room.settings.spicy = msg.spicy;
-    if (msg.lang === 'en' || msg.lang === 'fr') room.settings.lang = msg.lang;
+    if (LANGS.includes(msg.lang)) room.settings.lang = msg.lang;
     if (typeof msg.teams === 'boolean' && msg.teams !== room.settings.teams) {
       const ph = roomPhase(room);
       if (ph === 'lobby' || ph === 'gameover') {
@@ -922,7 +1022,7 @@ function connection(socket) {
     const code = (msg && typeof msg.code === 'string' ? msg.code : '').trim().toUpperCase();
     const nickname = (msg && typeof msg.nickname === 'string' ? msg.nickname : '').trim().replace(/\s+/g, ' ').slice(0, 16);
     const room = rooms.get(code);
-    if (!room || room.closed) return void socket.emit('player:joinError', { reason: 'No room with that code.' });
+    if (!room || room.closed) return void joinError(socket, null, 'noRoom', {});
     const device = cleanDevice(msg && msg.device);
     const mine = seatOf(room, device);
     if (mine) {
@@ -930,7 +1030,7 @@ function connection(socket) {
       console.log(`[room ${room.code}] ${mine.nickname} is back (same phone)`);
       return void attachPlayer(room, mine, socket);
     }
-    if (!nickname) return void socket.emit('player:joinError', { reason: 'Pick a nickname.' });
+    if (!nickname) return void joinError(socket, room, 'pickNick', {});
     const existing = [...room.players.values()].find((p) => p.nickname.toLowerCase() === nickname.toLowerCase());
     if (existing) {
       // Same name while that seat is offline = probably the same person on a
@@ -941,14 +1041,14 @@ function connection(socket) {
         // secrets (roles, the Odd Duck's word), and a phone that naps for 10 s reads as offline.
         // Its own phone comes back by token or device (above); a new phone waits for the game to end.
         const between = roomPhase(room) === 'lobby' || roomPhase(room) === 'gameover';
-        if (room.game && !between) return void socket.emit('player:joinError', { reason: `${existing.nickname} is in a game right now — reopen it on that phone, or wait for the game to end.`, taken: true });
+        if (room.game && !between) return void joinError(socket, room, 'inGame', { name: existing.nickname }, { taken: true });
         // A new token: the old one (a credential) must not go with the seat to whoever asked.
         existing.token = token();
         console.log(`[room ${room.code}] ${nickname} reclaimed seat by name`);
         if (device) existing.device = device;
         return void attachPlayer(room, existing, socket);
       }
-      return void socket.emit('player:joinError', { reason: 'That nickname is taken.', taken: !existing.bot });
+      return void joinError(socket, room, 'taken', {}, { taken: !existing.bot });
     }
     // Mid-game joins (todo 3.4): only games where a newcomer can act on any screen (trivia-style,
     // the game-night vote) take them; role/turn games say when to come back.
@@ -958,9 +1058,9 @@ function connection(socket) {
       // A role/turn game can't take a newcomer mid-round: queue them; they're dealt in when it ends.
       // (Its own place in the queue doesn't count: a queued phone asking again just refreshes it.)
       const ahead = room.queue ? room.queue.size - (room.queue.has(socket.id) ? 1 : 0) : 0;
-      if (room.players.size + ahead >= MAX_PLAYERS) return void socket.emit('player:joinError', { reason: `Room is full (${MAX_PLAYERS} players max).` });
+      if (room.players.size + ahead >= MAX_PLAYERS) return void joinError(socket, room, 'full', { max: MAX_PLAYERS });
       if (room.queue && [...room.queue.values()].some((q) => q.socket !== socket && String(q.msg.nickname || '').trim().toLowerCase() === nickname.toLowerCase())) {
-        return void socket.emit('player:joinError', { reason: 'That nickname is taken.' });
+        return void joinError(socket, room, 'taken', {});
       }
       if (!room.queue) room.queue = new Map();
       // In line in another room before (typed a second code): leave that line, or its dead entry kept
@@ -969,11 +1069,11 @@ function connection(socket) {
       if (before && before !== room && before.queue && before.queue.has(socket.id)) { before.queue.delete(socket.id); broadcast(before); }
       room.queue.set(socket.id, { socket, msg, join: () => joinRoom(socket, msg) });
       socket.data.queuedIn = room;
-      socket.emit('player:queued', { nickname, game: meta ? meta.name : 'A game' });
+      socket.emit('player:queued', { nickname, game: meta ? meta.name : 'A game', gameId: meta ? meta.id : '' });
       return void broadcast(room);
     }
     if (room.players.size >= MAX_PLAYERS) {
-      return void socket.emit('player:joinError', { reason: `Room is full (${MAX_PLAYERS} players max).` });
+      return void joinError(socket, room, 'full', { max: MAX_PLAYERS });
     }
     // Avatar: the one they asked for if free, otherwise the first unused one.
     const used = new Set([...room.players.values()].map((x) => x.avatar));

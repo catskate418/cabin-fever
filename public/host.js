@@ -23,8 +23,17 @@ let pickNext = false;
 /** @type {any} */ (window).cfBusy = () => !!(state && state.players && state.players.length);
 /** @type {string | null} */
 let roomCode = null;
-/** Games with French content (others use English question banks). */
-const FRENCH_GAMES = ['quiplash', 'mostlikely', 'majority', 'telephone', 'twotruths', 'minigames', 'looncall', 'lantern'];
+/** A UI string in the room's language (the dictionary holds the English text as its key). */
+const L = (/** @type {string} */ s) => (window.Rumpus.i18n.tr(s) || s);
+/** A game's display name in the room's language (the server sends the English one). */
+const G = (/** @type {string} */ id, /** @type {string} */ en) => window.Rumpus.i18n.game(id, en);
+const i18n = window.Rumpus.i18n;
+/** A number as the room's language writes it (ru-RU groups thousands with a space, en with a comma). */
+/** @param {number} n */
+const num = (n) => n.toLocaleString(i18n.lang() === 'ru' ? 'ru-RU' : i18n.lang() === 'fr' ? 'fr-FR' : 'en');
+/** `?lang=ru` for a link to a page with no room (admin, highlights): a first-screen hint only.
+ * @param {boolean} [afterRoom] the href already has a query (add with &) */
+const langQuery = (afterRoom) => (i18n.lang() === 'en' ? '' : `${afterRoom ? '&' : '?'}lang=${i18n.lang()}`);
 document.body.classList.toggle('cb', store('rumpus.cb') === true); // colour-blind palette (this TV)
 document.body.classList.toggle('calm', store('rumpus.calm') === true); // 🕊 calm: no shakes, wipes, flashes (this TV)
 // Test tools (bot players) show with /host?debug=1 or /host?bots=1.
@@ -129,7 +138,9 @@ function judgeAnswers(g) {
 function narrateIntro(gameId) {
   const meta = (state.availableGames || []).find((/** @type {{id: string}} */ x) => x.id === gameId);
   const rule = (RULES[gameId] || [])[0];
-  if (meta) window.Rumpus.host.say(`${meta.name}! ${rule || ''}`);
+  if (!meta) return;
+  const token = window.Rumpus.host.setContext(window.Rumpus.i18n.lang(), `intro|${gameId}`);
+  window.Rumpus.host.say(`${G(gameId, meta.name)}! ${rule ? L(rule) : ''}`, token);
 }
 /** The main prompt of a screen (question, prompt card), read once when it appears. @param {any} g */
 function narratePrompt(g) {
@@ -140,7 +151,8 @@ function narratePrompt(g) {
   // A game's first prompt waits for the intro card (and its line) to finish; every other prompt is
   // read the moment it's on screen (a fixed 900 ms wait made the voice trail the text).
   const wait = Math.max(0, introUntil - Date.now());
-  if (wait) setTimeout(() => window.Rumpus.host.say(text), wait); else window.Rumpus.host.say(text);
+  const token = window.Rumpus.host.setContext(window.Rumpus.i18n.lang(), `prompt|${state.phase}|${text}`);
+  if (wait) setTimeout(() => window.Rumpus.host.say(text, token), wait); else window.Rumpus.host.say(text, token);
 }
 /** When the current intro card goes away (showIntro). */
 let introUntil = 0;
@@ -151,10 +163,11 @@ function showIntro(/** @type {any} */ gameId) {
   const el = document.createElement('div');
   el.className = 'intro-card';
   // Like slotting a cartridge into the console: it slides up into place, then the rules.
+  const name = G(gameId, meta.name);
   el.innerHTML = `<div class="intro-inner">
-      <div class="intro-cart">${cartHtml(gameId, meta.name, 'big')}</div>
-      <div class="intro-title">${esc(meta.name)}</div>
-      <ol class="intro-rules">${(RULES[gameId] || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>
+      <div class="intro-cart">${cartHtml(gameId, name, 'big')}</div>
+      <div class="intro-title">${esc(name)}</div>
+      <ol class="intro-rules">${(RULES[gameId] || []).map((r) => `<li>${esc(L(r))}</li>`).join('')}</ol>
       <div class="intro-crew">${state.players.map((/** @type {any} */ p) => playerImg(p, 'avatar big bob')).join('')}</div>
     </div>`;
   document.body.appendChild(el);
@@ -274,6 +287,14 @@ socket.on('room:event', (/** @type {any} */ ev) => {
   else if (ev.type === 'resumed') fx.banner(`WE'RE BACK!\n${String(ev.game || 'The game').toUpperCase()} picks up where it left off`);
   // A game bug was caught on the server: say so rather than sit silently (see core/rooms.js glitch).
   else if (ev.type === 'glitch') { fx.banner('SOMETHING WENT WRONG!\nPress Skip — or End if it stays stuck'); sfx.boo(); }
+  // A Russian room without enough Russian cards for that game: say it plainly, don't deal English ones.
+  else if (ev.type === 'noContent') {
+    const banks = (ev.banks || []).map((/** @type {any} */ b) => `${b.pool}: ${b.have}/${b.want}`).join(', ');
+    fx.banner(window.Rumpus.i18n.t(
+      `NOT ENOUGH RUSSIAN CARDS\n${L('this game needs more of them')} (${banks})`,
+      `НЕ ХВАТАЕТ РУССКИХ КАРТОЧЕК\nдля этой игры (${banks})`));
+    sfx.boo();
+  }
 });
 
 // --- loading card (TV) ---------------------------------------------------------
@@ -432,6 +453,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'set-teams') socket.emit('host:settings', { teams: t.checked });
   else if (t.id === 'set-lang') socket.emit('host:settings', { lang: t.value });
   else if (t.id === 'set-narrator') window.Rumpus.host.setEnabled(t.checked);
+  else if (t.id === 'set-ru-voice') { window.Rumpus.host.setRuVoice(t.value); window.Rumpus.host.say(window.Rumpus.i18n.t('Hi! I will be your host tonight.', 'Привет! Сегодня я ваш ведущий.')); }
   else if (t.id === 'set-voice') { window.Rumpus.host.setVoice(t.value); window.Rumpus.host.say(t.value === 'classic' ? 'Beep boop. Classic voice.' : t.value.startsWith('sys:') ? 'G\'day! I will be your host tonight.' : 'Hi! I will be your host tonight.'); }
   else if (t.id === 'set-cb') { store('rumpus.cb', t.checked); document.body.classList.toggle('cb', t.checked); }
   else if (t.id === 'set-calm') { store('rumpus.calm', t.checked); document.body.classList.toggle('calm', t.checked); }
@@ -506,20 +528,27 @@ function computeAwards() {
     for (const p of players) { const x = fn(p.id); if (x > v) { v = x; top = p.id; } }
     return v >= min ? { id: top, v } : null;
   };
+  // The award names and lines are whole templates per language (a Russian line has its own plural
+  // forms and word order: "очки в 2 раундах", not "scored in 2 rounds").
+  const ru = window.Rumpus.i18n.lang() === 'ru';
   const clutch = best((/** @type {any} */ id) => { const g = gains.get(id); return g[g.length - 1] || 0; });
-  if (clutch) awards.push({ title: 'CLUTCH', desc: `+${clutch.v} in the last round`, id: clutch.id });
+  if (clutch) awards.push({ title: ru ? 'РЕШАЮЩИЙ' : 'CLUTCH', desc: ru ? `+${clutch.v} в последнем раунде` : `+${clutch.v} in the last round`, id: clutch.id });
   const consistent = best((/** @type {any} */ id) => gains.get(id).filter((/** @type {any} */ x) => x > 0).length, 2);
-  if (consistent) awards.push({ title: 'MR. RELIABLE', desc: `scored in ${consistent.v} rounds`, id: consistent.id });
+  if (consistent) awards.push({ title: ru ? 'НАДЁЖНЫЙ' : 'MR. RELIABLE', desc: window.Rumpus.i18n.count(consistent.v, { one: 'очки в 1 раунде', few: `очки в ${consistent.v} раундах`, many: `очки в ${consistent.v} раундах`, other: `scored in ${consistent.v} rounds` }), id: consistent.id });
   const big = best((/** @type {any} */ id) => Math.max(0, ...gains.get(id)));
-  if (big) awards.push({ title: 'BIG MOMENT', desc: `+${big.v} in one round`, id: big.id });
+  if (big) awards.push({ title: ru ? 'БОЛЬШОЙ МОМЕНТ' : 'BIG MOMENT', desc: ru ? `+${big.v} за один раунд` : `+${big.v} in one round`, id: big.id });
   // Biggest climb from the midpoint ranking to the final ranking.
   const mid = snaps[Math.floor(snaps.length / 2)];
   const rank = (/** @type {any} */ m) => { const ids = players.map((/** @type {any} */ p) => p.id).sort((/** @type {any} */ a, /** @type {any} */ b) => (m.get(b) || 0) - (m.get(a) || 0)); return (/** @type {any} */ id) => ids.indexOf(id); };
   const rMid = rank(mid), rEnd = rank(snaps[snaps.length - 1]);
   const climb = best((/** @type {any} */ id) => rMid(id) - rEnd(id));
-  if (climb) awards.push({ title: 'COMEBACK KID', desc: `climbed ${climb.v} place${climb.v > 1 ? 's' : ''}`, id: climb.id });
+  if (climb) awards.push({
+    title: ru ? 'ВОЗВРАЩЕНИЕ' : 'COMEBACK KID',
+    desc: window.Rumpus.i18n.count(climb.v, { one: 'поднялся на 1 место', few: `поднялся на ${climb.v} места`, many: `поднялся на ${climb.v} мест`, other: `climbed ${climb.v} place${climb.v > 1 ? 's' : ''}` }),
+    id: climb.id,
+  });
   const last = players.toSorted((/** @type {any} */ a, /** @type {any} */ b) => a.score - b.score)[0];
-  if (last && players.length > 2) awards.push({ title: 'PARTICIPATION TROPHY', desc: 'there\'s always next game', id: last.id });
+  if (last && players.length > 2) awards.push({ title: ru ? 'ЗА УЧАСТИЕ' : 'PARTICIPATION TROPHY', desc: ru ? 'в следующий раз повезёт' : 'there\'s always next game', id: last.id });
   // Don't give one person every award.
   const seen = new Map();
   return awards.filter((a) => { const n = (seen.get(a.id) || 0) + 1; seen.set(a.id, n); return n <= 2; })
@@ -558,6 +587,7 @@ let genre = 'all';
  * @param {string} id @param {string} name @param {string} [cls] */
 function cartHtml(id, name, cls = '') {
   const look = CART_LOOK[id];
+  name = G(id, name);
   return `<span class="cart-shell ${cls}" style="--art-bg:${/** @type {Record<string, string>} */ (ART_BG)[id] || '#2f2850'};--shell:${look ? look[0] : '#9c9aa3'}">
     <span class="cart-ridges" aria-hidden="true"></span>
     <span class="cart-label">${look ? `<span class="cart-verb">${look[1]}</span>` : ''}${art(id)}<span class="game-name">${esc(name)}</span></span></span>`;
@@ -593,7 +623,7 @@ let detailId = '';
 /** Where the description's pointer sits (inline style, kept across re-renders). */
 let detailLeft = '';
 /** @param {string | undefined} id */
-const gameName = (id) => { const gm = (state.availableGames || []).find((/** @type {any} */ g) => g.id === id); return gm ? gm.name : 'This game'; };
+const gameName = (id) => { const gm = (state.availableGames || []).find((/** @type {any} */ g) => g.id === id); return gm ? G(String(id), gm.name) : L('This game'); };
 const TIMER_NAMES = /** @type {Record<string, string>} */ ({ 0.6: 'Fast', 1: 'Normal', 1.5: 'Relaxed', 2: 'Extra slow' });
 /** This game's own length and timer (they override ⚙ Settings for this game only). Choices come from
  * the game (games/play-options.js): real-time games have no timer choice, self-sizing ones no length.
@@ -623,8 +653,8 @@ function gameOptsHtml(gm) {
 function detailContent(id) {
   const gm = (state.availableGames || []).find((/** @type {any} */ g) => g.id === id);
   if (!gm) return detailHtml;
-  const tag = GAME_TAGS[id] || '';
-  return `<b class="detail-name">${esc(gm.name)}</b><span class="detail-blurb">${esc(gm.blurb || '')}</span>
+  const tag = GAME_TAGS[id] ? L(GAME_TAGS[id]) : '';
+  return `<b class="detail-name">${esc(G(id, gm.name))}</b><span class="detail-blurb">${esc(gm.blurb || '')}</span>
     ${tag ? `<span class="detail-meta">${esc(tag)}</span>` : ''}
     <span class="detail-actions">${gameOptsHtml(gm)}<button class="lineup-add" data-act="lineup" data-id="${esc(id)}">${lineup.includes(id) ? `✕ Remove from lineup (#${lineup.indexOf(id) + 1})` : '＋ Add to lineup'}</button></span>`;
 }
@@ -874,20 +904,26 @@ function gamePicker(/** @type {any} */ label) {
           </div>
           <div class="more-group"><h3>Narrator &amp; language</h3>
             <label class="toggle"><input type="checkbox" id="set-narrator" ${window.Rumpus.host.isEnabled() ? 'checked' : ''}> 🗣 Read things aloud</label>
-            <label class="more-select">🎙 Voice <select id="set-voice">${window.Rumpus.host.voices().map((/** @type {string[]} */ v) => (v[2] ? `<option disabled>${esc(v[1])}</option>` : opt(esc(v[0]), esc(window.Rumpus.host.voice()), esc(v[1])))).join('')}</select></label>
+            ${st.lang === 'ru'
+              ? `<label class="more-select">🎙 ${esc(L('Voice'))} <select id="set-ru-voice">${(() => {
+                const list = window.Rumpus.host.ruVoiceList();
+                if (!list.length) return `<option value="">${esc(L('No Russian voice on this server'))}</option>`;
+                return list.map((/** @type {string[]} */ v) => opt(esc(v[0]), esc(window.Rumpus.host.ruVoice()), esc(v[1]))).join('');
+              })()}</select></label>`
+              : `<label class="more-select">🎙 ${esc(L('Voice'))} <select id="set-voice">${window.Rumpus.host.voices().map((/** @type {string[]} */ v) => (v[2] ? `<option disabled>${esc(v[1])}</option>` : opt(esc(v[0]), esc(window.Rumpus.host.voice()), esc(v[1])))).join('')}</select></label>`}
             <small id="voice-status" class="voice-status">${window.Rumpus.host.voiceStatus()}</small>
-            <label class="more-select">🌐 Language <select id="set-lang">${opt('en', st.lang || 'en', 'English')}${opt('fr', st.lang || 'en', 'Français')}</select></label>
+            <label class="more-select">🌐 ${esc(L('Language'))} <select id="set-lang">${opt('en', st.lang || 'en', 'English')}${opt('fr', st.lang || 'en', 'Français')}${opt('ru', st.lang || 'en', 'Русский')}</select></label>
           </div>
           <div class="more-group more-links"><h3>This cottage</h3>
-            <a class="hl-link" href="/admin" target="_blank">⚙ House rules</a>
+            <a class="hl-link" href="/admin${langQuery()}" target="_blank">⚙ ${esc(L('House rules'))}</a>
             <button class="link-btn" data-act="newroom">🔄 Fresh room (everyone rejoins)</button>
           </div>
           <button class="more-close" data-act="more">✓ Done</button>
         </div>
         <div class="stats-box retro-box" role="dialog" aria-label="Stats" ${statsOpen ? '' : 'hidden'}>
           <h2>🏆 Stats</h2>
-          <a class="stats-link" href="/highlights?room=${esc(roomCode || '')}" target="_blank"><b>📸 Tonight</b><span>The best moments and scores of this room</span></a>
-          <a class="stats-link" href="/highlights" target="_blank"><b>🏆 Hall of fame</b><span>All-time champions, records and ratings</span></a>
+          <a class="stats-link" href="/highlights?room=${esc(roomCode || '')}${langQuery(true)}" target="_blank"><b>📸 ${esc(L('Tonight'))}</b><span>${esc(L('The best moments and scores of this room'))}</span></a>
+          <a class="stats-link" href="/highlights${langQuery()}" target="_blank"><b>🏆 ${esc(L('Hall of fame'))}</b><span>${esc(L('All-time champions, records and ratings'))}</span></a>
           <button class="more-close" data-act="stats">✓ Done</button>
         </div>`;
   return `<div class="game-menu">
@@ -913,7 +949,7 @@ function gamePicker(/** @type {any} */ label) {
         ${cartHtml(gm.id, gm.name)}
         ${sticker ? `<span class="cart-sticker">${sticker}</span>` : ''}
         ${lineup.includes(gm.id) ? `<span class="cart-num" aria-label="number ${lineup.indexOf(gm.id) + 1} in the lineup">${lineup.indexOf(gm.id) + 1}</span>` : ''}
-        ${st.lang === 'fr' && !FRENCH_GAMES.includes(gm.id) ? '<span class="game-lang" title="Questions in English">EN</span>' : ''}
+        ${st.lang !== 'en' && gm.contentLang && gm.contentLang !== st.lang ? `<span class="game-lang" title="${esc(L('Questions in English'))}">EN</span>` : ''}
       </button>`;
     }).join('') + `</div>
         <div class="game-detail ${detailId ? 'on' : ''}" id="game-detail" style="--art-bg:${detailColour || 'var(--panel)'};${detailLeft}">${detailHtml}</div>
@@ -937,12 +973,12 @@ function podium(/** @type {any} */ standings) {
     return `<div class="step p${i + 1}">
       ${av(s.nickname, `avatar ${i === 0 ? 'huge' : 'big'} bob`)}
       <div class="who">${place === 1 ? '👑 ' : ''}${esc(s.nickname)}</div>
-      <div class="pts">${s.score}</div>
+      <div class="pts">${num(s.score)}</div>
       <div class="block">${place}</div>
     </div>`;
   }).join('') + '</div>' +
   (standings.length > 3 ? '<ol class="answers standings" start="4">' + standings.slice(3).map((/** @type {any} */ s) =>
-    `<li value="${s.place || ''}">${av(s.nickname)} ${esc(s.nickname)} <span class="votes">${s.score}</span></li>`).join('') + '</ol>' : '');
+    `<li value="${s.place || ''}">${av(s.nickname)} ${esc(s.nickname)} <span class="votes">${num(s.score)}</span></li>`).join('') + '</ol>' : '');
 }
 
 const voterIcons = (/** @type {any} */ names) => names && names.length
@@ -991,10 +1027,15 @@ function legacyHost(/** @type {any} */ phase, /** @type {any} */ g) {
         <p class="count">${g.pickedCount} / ${g.totalPlayers} guesses in</p>`;
     case 'fib-reveal':
       return `${roundTag}<h1 class="prompt">${esc(g.prompt)}</h1><ol class="answers results">` +
-        g.result.options.map((/** @type {any} */ o) => `<li class="${o.isTruth ? 'winner' : ''}">${esc(o.text)}
-          <span class="byline">${o.isTruth ? '— THE TRUTH!' : (o.authors.length ? '— ' + o.authors.map((/** @type {any} */ n) => av(n) + ' ' + esc(n)).join(', ') + '\'s lie' : '')}</span>
-          ${o.pickedBy.length ? `<span class="votes">${o.isTruth ? 'found by' : 'fooled'}</span>${voterIcons(o.pickedBy)}` : ''}
-          ${o.likes ? `<span class="votes likes">👍 ${o.likes}</span>` : ''}</li>`).join('') +
+        g.result.options.map((/** @type {any} */ o) => {
+          // A whole template per language: Russian has no "'s lie" suffix to glue onto a name list.
+          const who = o.authors.map((/** @type {any} */ n) => av(n) + ' ' + esc(n)).join(', ');
+          const byline = o.isTruth ? L('— THE TRUTH!') : who ? window.Rumpus.i18n.t(`— ${who}'s lie`, `— ложь: ${who}`) : '';
+          return `<li class="${o.isTruth ? 'winner' : ''}">${esc(o.text)}
+          <span class="byline">${byline}</span>
+          ${o.pickedBy.length ? `<span class="votes">${o.isTruth ? L('found by') : L('fooled')}</span>${voterIcons(o.pickedBy)}` : ''}
+          ${o.likes ? `<span class="votes likes">👍 ${o.likes}</span>` : ''}</li>`;
+        }).join('') +
         '</ol>' + window.Rumpus.scoredList(g.result.scored);
     default:
       return null;
@@ -1062,8 +1103,14 @@ clock.add(() => {
 
 function render() {
   const focusedBefore = /** @type {Element | null} */ (document.activeElement); // keepFocus rescues only a real focus
+  const langBefore = window.Rumpus.i18n.lang();
   window.Rumpus.i18n.setLang(state && state.settings && state.settings.lang);
   if (!state) return;
+  // A language switch cuts the narrator's queue: an old English line must not play over a Russian screen.
+  if (window.Rumpus.i18n.lang() !== langBefore) window.Rumpus.host.stop();
+  // Delayed lines (an intro card's, a reveal's) belong to this screen only (Rumpus.host.setContext):
+  // a new screen invalidates the token a queued line was given.
+  window.Rumpus.host.setContext(window.Rumpus.i18n.lang(), [state.phase, state.gameState && state.gameState.gameId, state.gameState && state.gameState.round, state.gameState && state.gameState.matchIndex, state.gameState && state.gameState.revealIndex, state.gameState && state.gameState.skipSeq].join('|'));
   const g = state.gameState || {};
   const phase = state.phase;
   // Loon Call books its whole song on the audio clock; only its own screen stopped it, so End (or
@@ -1130,7 +1177,7 @@ function render() {
     html = '<h1>🏆 Final scores</h1>' + teamWin + podium(g.standings || []) +
       (awards.length ? '<div class="awards">' + awards.map((a, i) => `<div class="award" style="animation-delay:${1 + i * 0.5}s">
         ${av(a.name, 'avatar big')}<div><b>${esc(a.title)}</b><span>${esc(a.name)} — ${esc(a.desc)}</span></div></div>`).join('') + '</div>' : '') +
-      `<p class="hint">📸 Best moments &amp; hall of fame: <span class="hl-link">${esc(joinUrl(false).replace(/^https?:\/\//, '').replace(/play$/, 'highlights'))}</span></p>` /* (no "/highlights" literal: the browser build's path rewrite turned it into "highlights" and dropped the slash) */ +
+      `<p class="hint">📸 ${esc(L('Best moments & hall of fame'))}: <span class="hl-link">${esc(joinUrl(false).replace(/^https?:\/\//, '').replace(/play$/, 'highlights'))}</span></p>` /* (no "/highlights" literal: the browser build's path rewrite turned it into "highlights" and dropped the slash) */ +
       (state.night ? window.Rumpus.nightTable(state.night, true) : '<p class="next-row"><button data-act="picknext" class="next-game-btn">🎮 Choose the next game</button></p>');
     // The picker takes the whole screen (it never scrolls): one press swaps the scores for it.
     if (pickNext && !state.night) html = gamePicker('Play again?');
@@ -1168,7 +1215,10 @@ function render() {
       if (champ && champ.score > 0) {
         const tied = (g.standings || []).filter((/** @type {any} */ x) => x.score === champ.score).map((/** @type {any} */ x) => x.nickname);
         window.Rumpus.host.cheer();
-        window.Rumpus.host.say(tied.length > 1 ? `It's a tie! ${tied.join(' and ')}, with ${champ.score} points!` : `${champ.nickname} wins with ${champ.score} points!`);
+        const names = tied.join(i18n.t(' and ', ' и '));
+        window.Rumpus.host.say(tied.length > 1
+          ? i18n.t(`It's a tie! ${names}, with ${champ.score} points!`, `Ничья! ${names} — по ${champ.score} очков!`)
+          : i18n.t(`${champ.nickname} wins with ${champ.score} points!`, `${champ.nickname} побеждает с ${champ.score} очками!`));
       }
       music.play('victory', { then: 'scoreboard' });
       lastAwards.forEach((a, i) => setTimeout(() => sfx.award(), 1000 + i * 500));
@@ -1190,7 +1240,10 @@ function render() {
       // Games with their own narration (spell duels, hidden roles, the dock reveal…) give Rocco a line.
       const impl = window.Rumpus.games[g.gameId];
       const line = impl && impl.narrate ? impl.narrate(state) : null;
-      if (line) setTimeout(() => window.Rumpus.host.say(line), 400);
+      if (line) {
+        const token = window.Rumpus.host.setContext(window.Rumpus.i18n.lang(), `narrate|${g.gameId}|${state.phase}|${g.round}`);
+        setTimeout(() => window.Rumpus.host.say(line, token), 400);
+      }
       // …and big moments: a shake (and confetti) timed to the reveal.
       const m = impl && impl.moment ? impl.moment(state) : null;
       if (m && m.shakeAt != null) fx.shake(m.shakeAt);

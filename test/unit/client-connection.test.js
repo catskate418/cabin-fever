@@ -13,6 +13,7 @@ function phone() {
   const button = { disabled: true, classList: { remove: () => {} } };
   const context = vm.createContext({
     lastScreenKey: 'question-1', ended: false,
+    L: (s) => s, i18n: { t: (en) => en, count: (n, f) => f.other || f.one },
     window: { setTimeout: (fn) => { slow = fn; return 1; } },
     clearTimeout: () => {}, setTimeout: () => {},
     document: { body: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } } },
@@ -62,6 +63,7 @@ function joinPhone(connected) {
     querySelector: () => button, setAttribute: () => {},
   };
   const context = vm.createContext({
+    L: (s) => s, i18n: { t: (en) => en, count: (n, f) => f.other || f.one },
     joinForm: form, joinError: { textContent: '', addEventListener() {} },
     codeInput: { value: 'ABCD' }, nickInput: { value: 'Sam' },
     socket: { connected, emit: () => { emissions++; } },

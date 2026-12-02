@@ -20,31 +20,34 @@ const summarize = (x) => x.text || x.q || (x.category ? `${x.category}: ${(x.wor
 function itemFromForm(pool, b) {
   const t = (/** @type {unknown} */ v, n = 200) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '');
   const a = !!b.a;
+  // Which room language this card is for: English (no tag, the default), French or Russian. A Russian
+  // room only ever draws cards tagged 'ru', so a prompt written for it must say so.
+  const lang = b.lang === 'ru' || b.lang === 'fr' ? { lang: b.lang } : {};
   if (['punchline', 'majority', 'mostlikely', 'telephone', 'cah-white'].includes(pool)) {
     const text = t(b.text);
-    return text ? { item: { text, a } } : { error: 'Write the prompt text.' };
+    return text ? { item: { text, a, ...lang } } : { error: 'Write the prompt text.' };
   }
   if (pool === 'cah-black') {
     const text = t(b.text);
-    return text.includes('____') || text.endsWith('?') ? { item: { text, pick: 1, a } } : { error: 'Prompt cards need a blank (____) or a question mark.' };
+    return text.includes('____') || text.endsWith('?') ? { item: { text, pick: 1, a, ...lang } } : { error: 'Prompt cards need a blank (____) or a question mark.' };
   }
   if (pool === 'trivia') {
     const q = t(b.q), correct = t(b.answer, 60), wrong = (Array.isArray(b.wrong) ? b.wrong : []).map((/** @type {unknown} */ w) => t(w, 60)).filter(Boolean);
     if (!q || !correct || wrong.length !== 3) return { error: 'Trivia needs a question, the right answer and 3 wrong answers.' };
     const choices = [...wrong, correct].sort(() => crypto.randomInt(3) - 1);
-    return { item: { q, choices, correct: choices.indexOf(correct), cat: t(b.cat, 30) || 'House questions', a } };
+    return { item: { q, choices, correct: choices.indexOf(correct), cat: t(b.cat, 30) || 'House questions', a, ...lang } };
   }
   if (pool === 'fibbage') {
     const q = t(b.q), answer = t(b.answer, 60);
-    return q.includes('____') && answer ? { item: { q, answer, a } } : { error: 'Fish Tales needs a fact with a blank (____) and its real answer.' };
+    return q.includes('____') && answer ? { item: { q, answer, a, ...lang } } : { error: 'Fish Tales needs a fact with a blank (____) and its real answer.' };
   }
   if (pool === 'closest') {
     const q = t(b.q), answer = Number(String(b.answer).replace(/,/g, ''));
-    return q && Number.isFinite(answer) ? { item: { q, answer, unit: t(b.unit, 20), a } } : { error: 'Closest Cast needs a question and a number.' };
+    return q && Number.isFinite(answer) ? { item: { q, answer, unit: t(b.unit, 20), a, ...lang } } : { error: 'Closest Cast needs a question and a number.' };
   }
   if (pool === 'imposter') {
     const words = [...new Set(String(b.words || '').split(',').map((w) => t(w, 30)).filter(Boolean))];
-    return t(b.category) && words.length >= 4 ? { item: { category: t(b.category, 40), word: words[0], words, a } } : { error: 'Odd Duck Out needs a category and at least 4 comma-separated words.' };
+    return t(b.category) && words.length >= 4 ? { item: { category: t(b.category, 40), word: words[0], words, a, ...lang } } : { error: 'Odd Duck Out needs a category and at least 4 comma-separated words.' };
   }
   return { error: 'Unknown pool.' };
 }
@@ -59,7 +62,12 @@ function setRules(body) { return { status: 200, body: { rules: house.update(body
 function listContent(pool, q, page) {
   if (!POOL_NAMES.includes(pool)) return { status: 404, body: { error: 'Unknown pool' } };
   const needle = q.toLowerCase();
-  const all = library.load(pool).all.filter((/** @type {Record<string, any>} */ x) => !needle || summarize(x).toLowerCase().includes(needle));
+  // The Russian layer is generated from content-src/ru (tools/build-ru-content.py) and is not edited
+  // here: the editor lists the source records. A prompt switched off there is switched off in its
+  // Russian translation too (games/library.js matches a 'ru:<id>' row to its source id).
+  const all = library.load(pool).all
+    .filter((/** @type {Record<string, any>} */ x) => (x.lang || 'en') !== 'ru')
+    .filter((/** @type {Record<string, any>} */ x) => !needle || summarize(x).toLowerCase().includes(needle));
   const p = Math.max(0, page || 0);
   return { status: 200, body: {
     total: all.length,
